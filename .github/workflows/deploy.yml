@@ -2,9 +2,9 @@ name: CI and deploy production
 
 on:
   pull_request:
-    branches: [main, dev]
+    branches: [main]
   push:
-    branches: [main, dev]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -15,6 +15,45 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  migration-check:
+    name: Verify migrations on isolated PostgreSQL
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: warehouse_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d warehouse_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://ci:ci-only@localhost:5432/warehouse_ci?schema=public
+      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - name: Check out source and history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Create isolated baseline and apply new migrations
+        shell: bash
+        run: bash scripts/ci-test-migrations.sh
+
   build:
     name: Verify, build and publish image
     runs-on: ubuntu-latest
@@ -79,7 +118,7 @@ jobs:
   deploy:
     name: Deploy to VPS
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, migration-check]
     runs-on: ubuntu-latest
     environment: production
     permissions:

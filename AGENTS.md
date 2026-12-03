@@ -44,6 +44,6 @@ STEP IT Warehouse quản lý sản phẩm, thiết bị, kho/rack, lắp ráp, c
 
 ## Deployment và an toàn
 
-Workflow kiểm tra push `dev` và `main`; chỉ push `main` publish image GHCR theo SHA và SSH tới VPS. `scripts/deploy-vps.sh` backup trước migration, recreate app và thử rollback image khi health lỗi, nhưng không tự restore DB. Cấu hình chính: workflow, Dockerfile, Compose, `docker/entrypoint.sh`, `nginx/nginx.conf`, script deploy/backup/cleanup. Kiểm tra mã thực tế trước khi vận hành; overview ghi các rủi ro đã biết.
+Workflow không chạy khi push `dev`; pull request vào `main` và push `main` chạy CI. Chỉ push `main` publish image GHCR theo SHA và SSH tới VPS khi build/test và kiểm tra migration đạt. `scripts/deploy-vps.sh` backup trước migration, recreate app và thử rollback image khi health lỗi, nhưng không tự restore DB. Cấu hình chính: workflow, Dockerfile, Compose, `docker/entrypoint.sh`, `nginx/nginx.conf`, script deploy/backup/cleanup. Kiểm tra mã thực tế trước khi vận hành; overview ghi các rủi ro đã biết.
 
 Không tự deploy, restart/xóa service, thay đổi database production hoặc cleanup có nguy cơ mất dữ liệu; xin xác nhận trước thao tác có thể gây downtime. Không đọc hoặc tiết lộ giá trị bí mật. Không suy đoán trạng thái VPS từ cấu hình repository.

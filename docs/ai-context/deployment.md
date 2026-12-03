@@ -2,7 +2,9 @@
 
 ## CI theo nhánh
 
-`.github/workflows/deploy.yml` chạy kiểm tra TypeScript, `npm test` và build Docker cho push vào `dev`/`main` và pull request hướng tới hai nhánh. Chỉ push trực tiếp hoặc merge tạo push vào `main` mới publish image lên GHCR và chạy job SSH deploy VPS; `dev`, pull request và `workflow_dispatch` chỉ kiểm tra, không publish/deploy. Cấu hình bảo vệ nhánh và environment trên GitHub là thao tác riêng, chưa thể xác minh từ source. Test hiện có trong `tests/domain.test.cjs` chỉ bao phủ quy tắc thời hạn phiên và trùng vị trí U, không thay thế integration test với database.
+`.github/workflows/deploy.yml` không chạy khi push vào `dev`. Pull request vào `main` và push `main` chạy kiểm tra TypeScript, `npm test`, build Docker và kiểm tra migration trên PostgreSQL tạm; chỉ push `main` publish image và chạy job SSH deploy VPS khi cả hai job thành công. `workflow_dispatch` chỉ build/test, không deploy. Cấu hình bảo vệ nhánh và environment trên GitHub là thao tác riêng, chưa thể xác minh từ source. Test `tests/domain.test.cjs` chỉ bao phủ quy tắc thời hạn phiên và trùng vị trí U.
+
+`scripts/ci-test-migrations.sh` dựng schema theo commit gốc trên database CI rỗng, đánh dấu các migration của commit gốc là baseline, áp dụng migration mới và so sánh schema. Đây là kiểm tra nâng cấp từ schema giả lập, không tái hiện dữ liệu thực hoặc thay thế thử nghiệm trên bản sao production. Lịch sử migration hiện thiếu baseline khởi tạo database rỗng. Chưa kiểm thử đầy đủ script với PostgreSQL trong lượt sửa này vì Docker local không chạy; cần xác minh CI trên pull request trước khi merge.
 
 ## Gia hạn chứng chỉ VPS
 
