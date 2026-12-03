@@ -6,6 +6,7 @@
     "dev": "next dev",
     "mock:hermes": "node scripts/mock-hermes.js",
     "build": "next build",
+    "test": "node --test tests/*.test.cjs",
     "start": "next start",
     "lint": "eslint"
   },

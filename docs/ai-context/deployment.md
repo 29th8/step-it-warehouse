@@ -1,5 +1,9 @@
 # Triển khai và vận hành
 
+## CI theo nhánh
+
+`.github/workflows/deploy.yml` chạy kiểm tra TypeScript, `npm test` và build Docker cho push vào `dev`/`main` và pull request hướng tới hai nhánh. Chỉ push trực tiếp hoặc merge tạo push vào `main` mới publish image lên GHCR và chạy job SSH deploy VPS; `dev`, pull request và `workflow_dispatch` chỉ kiểm tra, không publish/deploy. Cấu hình bảo vệ nhánh và environment trên GitHub là thao tác riêng, chưa thể xác minh từ source. Test hiện có trong `tests/domain.test.cjs` chỉ bao phủ quy tắc thời hạn phiên và trùng vị trí U, không thay thế integration test với database.
+
 ## Gia hạn chứng chỉ VPS
 
 Trên VPS kho, crontab của user `step` chạy `/home/step/warehouse-cert-renew.sh` lúc 03:17 và 15:17 UTC. Script nguồn local là `scripts/renew-warehouse-certificate.sh`; bản trên VPS độc lập với checkout deploy và cần được đồng bộ khi sửa script. Job chạy Certbot trong container dùng volume Compose hiện hữu, sau đó so sánh chứng chỉ trên đĩa với chứng chỉ Nginx đang phục vụ; khi khác, kiểm tra cấu hình và reload Nginx. Log: `/home/step/warehouse-cert-renew.log`; backup crontab trước khi thêm job: `/home/step/crontab-before-cert-20261123.bak`. Let’s Encrypt staging dry-run đã thành công; lần gia hạn thực tế tiếp theo và cảnh báo lỗi tự động chưa được xác minh. Không chạy song song thêm vòng lặp Certbot mà chưa đánh giá xung đột.
