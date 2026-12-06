@@ -49,3 +49,9 @@ Danh sách dưới đây dựa trên export handler trong `app/api`; quyền và
 `/assets/export/report` yêu cầu session và tài khoản còn hoạt động. GET hỗ trợ export theo bộ lọc hiện tại hoặc điều kiện tùy chọn (`categories`, `statuses` dạng danh sách phân cách bởi dấu phẩy); thêm `countOnly=true` để lấy số lượng dự kiến. POST nhận `assetIds` để export các thiết bị được chọn. Chỉ các cột được allowlist mới được xuất; workbook nhóm thiết bị theo danh mục, mỗi danh mục là một sheet.
 
 `/assets?status=NEEDS_ATTENTION` và export tương ứng là bộ lọc suy diễn, trả về cả `MAINTENANCE` và `FAULTY`; không phải enum `AssetStatus`. `WAREHOUSE_STOCK` và `AVAILABLE_STOCK` cũng là các bộ lọc suy diễn, không được lưu trực tiếp vào database.
+
+Kệ/ngăn: `GET /api/shelves?warehouseId=...` liệt kê kệ, ngăn và số thiết bị gốc chưa xóa; `POST /api/shelves` tạo kệ; `PATCH/DELETE /api/shelves/[id]` đổi tên/xóa kệ; `POST /api/shelves/[id]/bins` tạo ngăn; `PATCH/DELETE /api/shelf-bins/[id]` đổi tên/xóa ngăn. Xóa kệ có ngăn hoặc ngăn còn asset/snapshot bị từ chối. `GET /api/assets?shelfBinId=...&rootOnly=true&page=1&pageSize=20` lấy thiết bị gốc trong ngăn. Các thay đổi yêu cầu session; kiểm tra `proxy.ts` và handler khi điều chỉnh phân quyền.
+
+`POST /api/shelves/[id]/bins/batch` nhận `prefix`, `start`, `end`, `width`; tạo tối đa 100 tên liên tiếp, bỏ qua tên đã tồn tại và trả số lượng đã tạo/bỏ qua. Kiểm tra đầu vào chung tại `lib/shelf-bin-range.ts`.
+
+Tạo hoặc đổi tên ngăn dùng cùng khóa so sánh không phân biệt hoa/thường và bỏ số 0 ở đầu nhóm số cuối (`A01` tương đương `a1`) trong từng kệ. Các endpoint ghi dùng advisory transaction lock theo kệ; dữ liệu trùng có sẵn không tự gộp. Các thao tác ghi trực tiếp ngoài những endpoint này không được khóa/kiểm tra tương đương.

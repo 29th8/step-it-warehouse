@@ -43,6 +43,7 @@ export async function GET(req: Request, props: Props) {
         product: { include: { productCategory: true } },
         warehouse: true,
         rack: true,
+        shelfBin: { include: { shelf: true } },
         parent: { include: { product: { include: { productCategory: true } } } },
         components: { include: { product: { include: { productCategory: true } } } },
         rentalContracts: { orderBy: { createdAt: "desc" } },
@@ -113,13 +114,14 @@ export async function PATCH(req: Request, props: Props) {
     if (!targetProduct) {
       return NextResponse.json({ error: "Sản phẩm không hợp lệ." }, { status: 400 });
     }
-    const normalizedRackId = data.rackId && data.rackId !== "none" ? data.rackId : null;
+    const normalizedRackId = data.rackId === undefined ? existingAsset.rackId : (data.rackId && data.rackId !== "none" ? data.rackId : null);
+    const normalizedBinId = data.shelfBinId === undefined ? existingAsset.shelfBinId : (data.shelfBinId || null);
     const productChanged = Boolean(data.productId && data.productId !== existingAsset.productId);
     const targetUHeight = getProductRackUnitHeight(targetProduct, productChanged ? 1 : existingAsset.uHeight || 1);
     const targetProductIsMain = targetProduct?.productCategory?.isMain === true;
     const submittedRackUnit = data.rackUnit !== undefined && data.rackUnit !== null && data.rackUnit !== ""
       ? parseInt(data.rackUnit)
-      : null;
+      : (data.rackUnit === undefined ? existingAsset.rackUnit : null);
 
     if (submittedRackUnit !== null && (!Number.isInteger(submittedRackUnit) || submittedRackUnit < 1)) {
       return NextResponse.json({
@@ -205,7 +207,7 @@ export async function PATCH(req: Request, props: Props) {
 
     // Rule a: Chỉ block khi có hợp đồng thuê đang active (không block linh kiện đơn chỉ mang status RENTED)
     if (hasActiveRental) {
-      forbiddenFields.push("warehouseId", "rackId", "rackUnit", "productId", "serialNumber", "status");
+      forbiddenFields.push("warehouseId", "rackId", "rackUnit", "shelfBinId", "productId", "serialNumber", "status");
     }
 
     // Rule b: DEPLOYED ASSETS (Cannot change SN)
@@ -218,6 +220,7 @@ export async function PATCH(req: Request, props: Props) {
       if (!forbiddenFields.includes("warehouseId")) forbiddenFields.push("warehouseId");
       if (!forbiddenFields.includes("rackId")) forbiddenFields.push("rackId");
       if (!forbiddenFields.includes("rackUnit")) forbiddenFields.push("rackUnit");
+      if (!forbiddenFields.includes("shelfBinId")) forbiddenFields.push("shelfBinId");
     }
 
     // Rule d: Linh kiện thuộc server không ở trong kho → không được đổi trạng thái
@@ -230,6 +233,7 @@ export async function PATCH(req: Request, props: Props) {
       warehouseId: "Kho hàng",
       rackId: "Tủ Rack",
       rackUnit: "Vị trí U",
+      shelfBinId: "Ngăn kệ",
       productId: "Mẫu sản phẩm",
       serialNumber: "Số Serial",
       status: "Trạng thái",
@@ -288,11 +292,13 @@ export async function PATCH(req: Request, props: Props) {
                 parentId: restoredParentId,
                 warehouseId: node.previousWarehouseId ?? node.warehouseId ?? undefined,
                 rackId: node.previousRackId ?? node.rackId ?? null,
+                shelfBinId: node.previousShelfBinId ?? node.shelfBinId ?? null,
                 rackUnit: node.previousRackUnit ?? node.rackUnit ?? null,
                 previousStatus: null,
                 previousParentId: null,
                 previousWarehouseId: null,
                 previousRackId: null,
+                previousShelfBinId: null,
                 previousRackUnit: null,
               },
             });
@@ -356,6 +362,7 @@ export async function PATCH(req: Request, props: Props) {
               previousParentId: node.parentId || null,
               previousWarehouseId: node.warehouseId || null,
               previousRackId: node.rackId || null,
+              previousShelfBinId: node.shelfBinId || null,
               previousRackUnit: node.rackUnit ?? null,
             },
           });
@@ -376,6 +383,14 @@ export async function PATCH(req: Request, props: Props) {
       return NextResponse.json({ message: "Đã thanh lý thiết bị và toàn bộ linh kiện con." });
     }
 
+    const effectiveBinId = targetParentAsset ? targetParentAsset.shelfBinId : normalizedBinId;
+    const effectiveRackId = targetParentAsset ? targetParentAsset.rackId : normalizedRackId;
+    const effectiveWarehouseId = targetParentAsset ? targetParentAsset.warehouseId : (data.warehouseId || existingAsset.warehouseId);
+    if (effectiveBinId && effectiveRackId) return NextResponse.json({ error: "Không thể chọn đồng thời tủ và ngăn kệ." }, { status: 400 });
+    if (effectiveBinId) {
+      const bin = await prisma.shelfBin.findUnique({ where: { id: effectiveBinId }, include: { shelf: true } });
+      if (!bin || bin.shelf.warehouseId !== effectiveWarehouseId) return NextResponse.json({ error: "Ngăn không thuộc kho đã chọn." }, { status: 400 });
+    }
     const locationChanged =
       existingAsset.rackId !== normalizedRackId ||
       existingAsset.rackUnit !== (targetProductIsMain ? submittedRackUnit : null) ||
@@ -447,12 +462,13 @@ export async function PATCH(req: Request, props: Props) {
     }
 
     if (data.productId) updateData.product = { connect: { id: data.productId } };
-    if (data.warehouseId) updateData.warehouse = { connect: { id: data.warehouseId } };
-    if (normalizedRackId) {
-      updateData.rack = { connect: { id: normalizedRackId } };
+    if (data.warehouseId || targetParentAsset) updateData.warehouse = { connect: { id: effectiveWarehouseId } };
+    if (effectiveRackId) {
+      updateData.rack = { connect: { id: effectiveRackId } };
     } else {
       updateData.rack = { disconnect: true };
     }
+    updateData.shelfBin = effectiveBinId ? { connect: { id: effectiveBinId } } : { disconnect: true };
     if (data.parentId && data.parentId !== "none") {
       updateData.parent = { connect: { id: data.parentId } };
     } else if (data.parentId === null || data.parentId === "none") {
@@ -466,12 +482,14 @@ export async function PATCH(req: Request, props: Props) {
         data: updateData,
       });
 
-      // SYNC CHILD COMPONENTS
+      // Descendants follow the physical location of their parent.
+      const descendants = await collectAssetTree(tx, assetId);
       const { count } = await tx.asset.updateMany({
-        where: { parentId: assetId },
+        where: { id: { in: descendants.slice(1).map(node => node.id) } },
         data: {
-          warehouseId: updateData.warehouse?.connect?.id || data.warehouseId,
-          rackId: updateData.rack?.connect?.id || null,
+          warehouseId: asset.warehouseId,
+          rackId: asset.rackId,
+          shelfBinId: asset.shelfBinId,
           rackUnit: null,
         },
       });
@@ -485,15 +503,17 @@ export async function PATCH(req: Request, props: Props) {
       if (asset.status !== existingAsset.status) {
         changes.push(`Trạng thái: ${statusLabels[existingAsset.status] || existingAsset.status} → ${statusLabels[asset.status] || asset.status}`);
       }
-      if (asset.warehouseId !== existingAsset.warehouseId || asset.rackId !== existingAsset.rackId || asset.rackUnit !== existingAsset.rackUnit) {
-        const [oldWarehouse, warehouse, oldRack, rack] = await Promise.all([
+      if (asset.warehouseId !== existingAsset.warehouseId || asset.rackId !== existingAsset.rackId || asset.rackUnit !== existingAsset.rackUnit || asset.shelfBinId !== existingAsset.shelfBinId) {
+        const [oldWarehouse, warehouse, oldRack, rack, oldBin, bin] = await Promise.all([
           tx.warehouse.findUnique({ where: { id: existingAsset.warehouseId }, select: { name: true } }),
           tx.warehouse.findUnique({ where: { id: asset.warehouseId }, select: { name: true } }),
           existingAsset.rackId ? tx.rack.findUnique({ where: { id: existingAsset.rackId }, select: { name: true } }) : null,
           asset.rackId ? tx.rack.findUnique({ where: { id: asset.rackId }, select: { name: true } }) : null,
+          existingAsset.shelfBinId ? tx.shelfBin.findUnique({ where: { id: existingAsset.shelfBinId }, include: { shelf: true } }) : null,
+          asset.shelfBinId ? tx.shelfBin.findUnique({ where: { id: asset.shelfBinId }, include: { shelf: true } }) : null,
         ]);
-        const oldLocation = `${oldWarehouse?.name || "Không xác định"} - ${oldRack?.name || "Không lên tủ"}${existingAsset.rackUnit ? ` - U${existingAsset.rackUnit}` : ""}`;
-        const newLocation = `${warehouse?.name || "Không xác định"} - ${rack?.name || "Không lên tủ"}${asset.rackUnit ? ` - U${asset.rackUnit}` : ""}`;
+        const oldLocation = `${oldWarehouse?.name || "Không xác định"} - ${oldBin ? `${oldBin.shelf.name} - ${oldBin.name}` : oldRack?.name || "Không lên tủ"}${existingAsset.rackUnit ? ` - U${existingAsset.rackUnit}` : ""}`;
+        const newLocation = `${warehouse?.name || "Không xác định"} - ${bin ? `${bin.shelf.name} - ${bin.name}` : rack?.name || "Không lên tủ"}${asset.rackUnit ? ` - U${asset.rackUnit}` : ""}`;
         changes.push(`Vị trí: ${oldLocation} → ${newLocation}`);
         if (count > 0) changes.push("Các linh kiện đi theo vị trí thiết bị.");
       }
@@ -573,8 +593,10 @@ export async function DELETE(req: Request, props: Props) {
             previousParentId: node.parentId || null,
             previousWarehouseId: node.warehouseId || null,
             previousRackId: node.rackId || null,
+            previousShelfBinId: node.shelfBinId || null,
             previousRackUnit: node.rackUnit ?? null,
             rackId: null,
+            shelfBinId: null,
             rackUnit: null,
           },
         });

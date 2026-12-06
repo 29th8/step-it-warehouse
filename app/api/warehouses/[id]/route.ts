@@ -24,7 +24,7 @@ export async function GET(req: Request, props: Props) {
     if (!warehouse) return NextResponse.json({ error: "Không tìm thấy kho" }, { status: 404 });
 
     const base = { warehouseId: id, deletedAt: null };
-    const outside = { ...base, rackId: null, parentId: null };
+    const outside = { ...base, rackId: null, shelfBinId: null, parentId: null };
     const [mainCount, looseCount, installedCount, outsideCount, assets] = await prisma.$transaction([
       prisma.asset.count({ where: { ...base, parentId: null, product: { productCategory: { isMain: true } } } }),
       prisma.asset.count({ where: { ...base, parentId: null, product: { productCategory: { isMain: false } } } }),
@@ -104,16 +104,16 @@ export async function DELETE(req: Request, props: Props) {
 
     const warehouse = await prisma.warehouse.findUnique({
       where: { id },
-      include: { _count: { select: { assets: true, racks: true } } }
+      include: { _count: { select: { assets: true, racks: true, shelves: true } } }
     });
 
     if (!warehouse) {
       return NextResponse.json({ error: "Không tìm thấy kho để xóa" }, { status: 404 });
     }
 
-    if (warehouse._count.assets > 0 || warehouse._count.racks > 0) {
+    if (warehouse._count.assets > 0 || warehouse._count.racks > 0 || warehouse._count.shelves > 0) {
       return NextResponse.json(
-        { error: `Không thể xóa kho này vì đang chứa ${warehouse._count.racks} tủ rack và ${warehouse._count.assets} thiết bị.` },
+        { error: `Không thể xóa kho vì còn ${warehouse._count.shelves} kệ, ${warehouse._count.racks} tủ và ${warehouse._count.assets} thiết bị.` },
         { status: 400 }
       );
     }

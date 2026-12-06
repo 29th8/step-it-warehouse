@@ -39,11 +39,11 @@ STEP IT Warehouse quản lý sản phẩm, thiết bị, kho/rack, lắp ráp, c
 
 1. Đọc hướng dẫn này, tham khảo overview; xác định và đọc các module, luồng, API, dữ liệu và quyền liên quan trước khi sửa.
 2. Đánh giá ảnh hưởng các module; trình bày phương án trước thay đổi rủi ro lớn. Giữ thay đổi nhỏ, không tự đổi kiến trúc, phá API, xóa code cũ chưa xác minh hoặc thay đổi chức năng ngoài yêu cầu.
-3. Kiểm tra `package.json`: `npm run dev`, `npm run build`, `npm start`, `npm run lint`, `npm run mock:hermes`; không có script test khai báo. Chọn kiểm tra phù hợp, chỉ báo thành công khi đã chạy; nêu rõ những gì chưa chạy và lý do. Không giả định local và production dùng cùng database.
+3. Kiểm tra `package.json`: `npm run dev`, `npm run build`, `npm test`, `npm start`, `npm run lint`, `npm run mock:hermes`. Test hiện tại bao phủ một phần quy tắc phiên và rack; chọn kiểm tra bổ sung theo thay đổi, chỉ báo thành công khi đã chạy. Không giả định local và production dùng cùng database.
 4. Báo cáo file đã đổi và lý do; không tự commit, push hoặc deploy khi chưa được yêu cầu.
 
 ## Deployment và an toàn
 
-Workflow build image GHCR theo SHA và SSH tới VPS; `scripts/deploy-vps.sh` backup trước migration, recreate app và thử rollback image khi health lỗi, nhưng không tự restore DB. Cấu hình chính: workflow, Dockerfile, Compose, `docker/entrypoint.sh`, `nginx/nginx.conf`, script deploy/backup/cleanup. Kiểm tra mã thực tế trước khi vận hành; overview ghi các rủi ro đã biết.
+Workflow không chạy khi push `dev`; pull request vào `main` và push `main` chạy CI. Chỉ push `main` publish image GHCR theo SHA và SSH tới VPS khi build/test và kiểm tra migration đạt. `scripts/deploy-vps.sh` backup trước migration, recreate app và thử rollback image khi health lỗi, nhưng không tự restore DB. Cấu hình chính: workflow, Dockerfile, Compose, `docker/entrypoint.sh`, `nginx/nginx.conf`, script deploy/backup/cleanup. Kiểm tra mã thực tế trước khi vận hành; overview ghi các rủi ro đã biết.
 
 Không tự deploy, restart/xóa service, thay đổi database production hoặc cleanup có nguy cơ mất dữ liệu; xin xác nhận trước thao tác có thể gây downtime. Không đọc hoặc tiết lộ giá trị bí mật. Không suy đoán trạng thái VPS từ cấu hình repository.

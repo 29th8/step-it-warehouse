@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { RackTable } from "@/components/racks/rack-table";
 import { AssetTable, type AssetTableRow } from "@/components/inventory/asset-table";
 import { WarehouseActionMenu } from "@/components/warehouse/warehouse-action-menu";
+import { ShelfManager } from "@/components/warehouse/shelf-manager";
 
 type WarehouseDetail = {
   id: string;
@@ -70,7 +71,8 @@ export default function WarehouseDetailPage() {
       </div>
 
       <section className="space-y-3"><div><h2 className="text-lg font-bold text-slate-900">Tủ trong kho</h2><p className="text-sm text-slate-500">{warehouse.racks.length} tủ</p></div><RackTable racks={warehouse.racks} warehouseId={warehouse.id} onRefresh={refresh} /></section>
-      <section className="space-y-3"><div><h2 className="text-lg font-bold text-slate-900">Thiết bị ngoài tủ</h2><p className="text-sm text-slate-500">{warehouse.outside.total} thiết bị và linh kiện rời</p></div><div className="overflow-hidden rounded-md border border-slate-200"><AssetTable data={warehouse.outside.data} loading={loading} onRefresh={refresh} /></div>
+      <ShelfManager warehouseId={warehouse.id} />
+      <section className="space-y-3"><div><h2 className="text-lg font-bold text-slate-900">Thiết bị ngoài tủ và kệ</h2><p className="text-sm text-slate-500">{warehouse.outside.total} thiết bị và linh kiện rời</p></div><div className="overflow-hidden rounded-md border border-slate-200"><AssetTable data={warehouse.outside.data} loading={loading} onRefresh={refresh} /></div>
         {warehouse.outside.totalPages > 1 && <div className="flex items-center justify-end gap-3"><Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}>Trước</Button><span className="text-sm text-slate-600">Trang {page} / {warehouse.outside.totalPages}</span><Button variant="outline" size="sm" disabled={loading || page >= warehouse.outside.totalPages} onClick={() => setPage((value) => value + 1)}>Sau</Button></div>}
       </section>
     </div>

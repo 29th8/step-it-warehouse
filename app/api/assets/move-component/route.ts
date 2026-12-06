@@ -64,7 +64,7 @@ export async function POST(req: Request) {
     await prisma.$transaction(async (tx) => {
       await tx.asset.updateMany({
         where: { id: { in: componentIds } },
-        data: { parentId: targetAssetId },
+        data: { parentId: targetAssetId, warehouseId: target.warehouseId, rackId: target.rackId, shelfBinId: target.shelfBinId, rackUnit: null },
       });
 
       for (const component of components) {

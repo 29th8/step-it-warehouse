@@ -17,6 +17,7 @@ import {
   getCpuSeries
 } from "@/lib/product-options";
 import { componentSlotType, getSlotNames } from "@/lib/server-slots";
+import { ShelfLocationFields } from "@/components/warehouse/shelf-location-fields";
 
 // Định nghĩa Interfaces
 interface BasicItem { id: string; name: string; warehouseId?: string; type?: string; }
@@ -34,7 +35,7 @@ interface ProductItem {
 
 interface CreateAssetProps {
   onRefresh: () => void;
-  copyFrom?: { product: ProductItem; warehouseId: string; rackId?: string | null; rackUnit?: number | null; owner?: string | null };
+  copyFrom?: { product: ProductItem; warehouseId: string; rackId?: string | null; rackUnit?: number | null; shelfBinId?: string | null; owner?: string | null };
   onCopyClose?: () => void;
 }
 
@@ -59,7 +60,7 @@ function RackUnitFields({ formData, setFormData, racksList, allowRackUnit }: {
     <div className="grid grid-cols-3 gap-4 animate-in slide-in-from-top-2">
       <div className="col-span-2 space-y-2">
         <label className="text-sm font-medium text-slate-700">Tủ Rack</label>
-        <Select value={formData.rackId} onValueChange={(v: string) => setFormData({ ...formData, rackId: v === "none" ? "" : v })}>
+        <Select value={formData.rackId} onValueChange={(v: string) => setFormData({ ...formData, rackId: v === "none" ? "" : v, rackUnit: "", shelfBinId: v === "none" ? formData.shelfBinId : "" })}>
           <SelectTrigger className="bg-white"><SelectValue placeholder="Chọn Tủ" /></SelectTrigger>
           <SelectContent className="bg-white max-h-[200px]">
             <SelectItem value="none" className="text-slate-400 italic">-- Để ngoài --</SelectItem>
@@ -125,6 +126,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
     productId: "",
     warehouseId: "",
     rackId: "",
+    shelfBinId: "",
     rackUnit: "",
     uHeight: "1",
     status: "IN_STOCK",
@@ -137,6 +139,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
   const [formData, setFormData] = useState(() => copyFrom ? {
     ...initialForm, productId: copyFrom.product.id, warehouseId: copyFrom.warehouseId,
     rackId: copyFrom.rackId || "",
+    shelfBinId: copyFrom.shelfBinId || "",
     rackUnit: copyFrom.product.productCategory?.isMain && copyFrom.rackUnit ? String(copyFrom.rackUnit) : "",
     owner: copyFrom.owner || "",
   } : initialForm);
@@ -737,7 +740,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
             <div className="space-y-4 border p-4 rounded-lg bg-slate-50/50">
               <div className="space-y-2">
                 <label className="text-sm font-medium text-slate-700">Kho hàng (Warehouse) *</label>
-                <Select required value={formData.warehouseId} onValueChange={(v) => setFormData({ ...formData, warehouseId: v, rackId: "", rackUnit: "" })}>
+                <Select required value={formData.warehouseId} onValueChange={(v) => setFormData({ ...formData, warehouseId: v, rackId: "", rackUnit: "", shelfBinId: "" })}>
                   <SelectTrigger className="bg-white"><SelectValue placeholder="Chọn kho" /></SelectTrigger>
                   <SelectContent className="bg-white">
                     {warehousesList.map((w) => (<SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>))}
@@ -753,6 +756,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
                   allowRackUnit={selectedProductIsMain}
                 />
               )}
+              {formData.warehouseId && !formData.parentId && <ShelfLocationFields key={formData.warehouseId} warehouseId={formData.warehouseId} value={formData.shelfBinId} onChange={value => setFormData({ ...formData, shelfBinId: value, ...(value ? { rackId: "", rackUnit: "" } : {}) })} />}
               {copyFrom?.rackId && copyFrom.rackUnit && selectedProductIsMain && formData.rackId === copyFrom.rackId && formData.rackUnit === String(copyFrom.rackUnit) && (
                 <p className="text-sm text-amber-700" role="status">Vị trí U đang thuộc thiết bị mẫu. Hãy chọn vị trí khác trước khi lưu.</p>
               )}

@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { AssemblyConfigDialog } from "@/components/inventory/assembly-config-dialog";
 import { componentSlotType, getSlotNames } from "@/lib/server-slots";
+import { ShelfLocationFields } from "@/components/warehouse/shelf-location-fields";
 
 // ==========================================
 // 1. INTERFACES
@@ -49,6 +50,8 @@ interface AssetDetail {
   productId: string;
   warehouseId: string;
   rackId?: string | null;
+  shelfBinId?: string | null;
+  shelfBin?: { name: string; shelf: { name: string } } | null;
   rackUnit?: number | null;
   uHeight?: number;
   parentId?: string | null;
@@ -82,6 +85,7 @@ interface FormDataState {
   productId: string;
   warehouseId: string;
   rackId: string;
+  shelfBinId: string;
   rackUnit: string;
   uHeight: string;
   parentId: string; // "none" = không có cha
@@ -121,7 +125,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
 
   const [formData, setFormData] = useState<FormDataState>({
     serialNumber: "", status: "", notes: "", owner: "",
-    productId: "", warehouseId: "", rackId: "", rackUnit: "", uHeight: "1",
+    productId: "", warehouseId: "", rackId: "", shelfBinId: "", rackUnit: "", uHeight: "1",
     parentId: "none", installSlotType: "", installSlotName: "",
   });
   const selectedEditProduct = productsList.find(p => p.id === formData.productId) || detailData?.product;
@@ -245,6 +249,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
         productId: assetData.productId || assetData.product?.id || "",
         warehouseId: assetData.warehouseId || assetData.warehouse?.id || "",
         rackId: assetData.rackId || assetData.rack?.id || "none",
+        shelfBinId: assetData.shelfBinId || "",
         rackUnit: assetData.rackUnit ? assetData.rackUnit.toString() : "",
         uHeight: assetData.uHeight ? assetData.uHeight.toString() : "1",
         parentId: assetData.parentId || "none",
@@ -276,6 +281,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
         body: JSON.stringify({
           ...formData,
           rackId: formData.rackId === "none" || formData.rackId === "" ? null : formData.rackId,
+          shelfBinId: formData.shelfBinId || null,
           rackUnit: selectedEditProductIsMain && formData.rackUnit ? parseInt(formData.rackUnit) : null,
           parentId: selectedEditProductIsMain || formData.parentId === "none" ? null : formData.parentId,
           installSlotType: selectedEditProductIsMain || formData.parentId === "none" ? null : formData.installSlotType,
@@ -518,6 +524,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                                 <p className="font-medium text-slate-400 italic">Chưa lên Rack</p>
                               )}
                             </div>
+                            {detailData.shelfBin && <div><p className="text-slate-400 text-xs mb-0.5">Kệ / Ngăn:</p><p className="font-medium text-blue-700">{detailData.shelfBin.shelf.name} / {detailData.shelfBin.name}</p></div>}
                           </div>
                         </div>
 
@@ -819,7 +826,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                         </label>
                         <Select
                           value={formData.warehouseId}
-                          onValueChange={(v) => setFormData({ ...formData, warehouseId: v, rackId: "none", rackUnit: "" })}
+                          onValueChange={(v) => setFormData({ ...formData, warehouseId: v, rackId: "none", rackUnit: "", shelfBinId: "" })}
                           disabled={warehousesList.length === 0}
                         >
                           <SelectTrigger className="bg-white">
@@ -843,7 +850,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                             <label className="text-sm font-medium text-slate-700">Tủ Rack</label>
                             <Select
                               value={formData.rackId}
-                              onValueChange={(v) => setFormData({ ...formData, rackId: v })}
+                              onValueChange={(v) => setFormData({ ...formData, rackId: v, rackUnit: "", shelfBinId: v === "none" ? formData.shelfBinId : "" })}
                             >
                               <SelectTrigger className="bg-white">
                                 <SelectValue placeholder="Chọn Tủ" />
@@ -880,6 +887,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
 
                         </div>
                       )}
+                      {formData.warehouseId && <ShelfLocationFields key={formData.warehouseId} warehouseId={formData.warehouseId} value={formData.shelfBinId} disabled={formData.parentId !== "none" && !!formData.parentId} onChange={value => setFormData({ ...formData, shelfBinId: value, ...(value ? { rackId: "none", rackUnit: "" } : {}) })} />}
                     </div>
 
                     {selectedEditProductIsComponent && (

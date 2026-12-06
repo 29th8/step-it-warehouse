@@ -12,6 +12,7 @@ Bảng là chỉ mục đường dẫn dựa trên cấu trúc và các lời g�
 | Lắp ráp và slot | Inventory | `components/inventory/assembly-config-dialog.tsx`, `lib/server-slots.ts` | `app/api/assembly/route.ts` | Asset cha/con, Hermes; có endpoint khác cần đối chiếu |
 | Import/export, thùng rác | Inventory | `components/inventory/import-asset-modal.tsx`, `components/inventory/export-assets-dialog.tsx`, `app/(dashboard)/assets/recycle-bin/page.tsx` | `app/api/assets/import/route.ts`, `app/api/assets/export/report/route.ts` | Excel, restore, Asset |
 | Kho | Warehouse | `app/(dashboard)/warehouses/page.tsx`, `components/warehouse/` | `app/api/warehouses/route.ts` | Warehouse, Rack, Asset |
+| Kệ và ngăn | Warehouse | `components/warehouse/shelf-manager.tsx`, `components/warehouse/shelf-location-fields.tsx` | `/warehouses/[id]`, `app/api/shelves/`, `app/api/shelf-bins/` | Warehouse, Shelf, ShelfBin, Asset; vị trí linh kiện theo thiết bị cha |
 | Rack | Racks | `app/(dashboard)/racks/`, `components/racks/`, `lib/rack-utils.ts` | `app/api/racks/route.ts` | Warehouse, Asset, vị trí U |
 | Thuê và trả | Rentals | `app/(dashboard)/rentals/`, `components/rentals/` | `app/api/rentals/route.ts`, `app/api/rentals/return/route.ts` | RentalContract, Asset, cảnh báo |
 | Bàn giao | Handovers | `app/(dashboard)/handovers/page.tsx` | `app/api/handovers/route.ts` | HandoverRecord, HandoverItem, Asset, User |
@@ -29,7 +30,7 @@ Bảng là chỉ mục đường dẫn dựa trên cấu trúc và các lời g�
 - Sao chép thiết bị từ danh sách hoặc chi tiết: `components/inventory/asset-table.tsx` và `components/inventory/asset-action-menu.tsx` mở `components/inventory/create-asset-modal.tsx` với sản phẩm, kho, tủ, vị trí U và chủ sở hữu; serial, cha và ghi chú không được sao chép. Lưu vẫn gọi `POST /api/assets` và kiểm tra trùng vị trí U.
 - Trả trạng thái linh kiện rời từ `RENTED` về `IN_STOCK`: `lib/asset-status-rules.ts` cho phép khi không có hợp đồng thuê ACTIVE; hai route cập nhật asset cùng dùng helper này. Linh kiện đang gắn và các trạng thái bị khóa khác vẫn áp dụng quy tắc hiện hành.
 - Kho/rack: bắt đầu từ các trang và component trong bảng, sau đó đọc `app/api/warehouses/`, `app/api/racks/` và `lib/rack-utils.ts`.
-- Chi tiết kho tại `app/(dashboard)/warehouses/[id]/page.tsx` gọi `GET /api/warehouses/[id]`: phân loại số tài sản chưa xóa, danh sách tủ và danh sách ngoài tủ có phân trang backend; click tủ mở `/racks/[id]`. Mục Tủ Rack được ẩn khỏi điều hướng, nhưng các route `/racks` vẫn được giữ.
+- Chi tiết kho tại `app/(dashboard)/warehouses/[id]/page.tsx` gọi `GET /api/warehouses/[id]`: phân loại số tài sản chưa xóa, danh sách tủ và danh sách ngoài tủ/kệ có phân trang backend; click tủ mở `/racks/[id]`. Kệ/ngăn quản lý riêng, chọn ngăn để xem thiết bị gốc có phân trang. Mục Tủ Rack được ẩn khỏi điều hướng, nhưng các route `/racks` vẫn được giữ.
 - Thuê: đọc `app/(dashboard)/rentals/create/page.tsx`, `app/api/rentals/route.ts`, `app/api/rentals/return/route.ts` và service cảnh báo; bàn giao: đọc trang handovers, route tạo và `app/api/handovers/[id]/return/route.ts`.
 - Đăng nhập/quyền: đọc `lib/auth.ts`, `app/api/auth/[...nextauth]/route.ts`, `proxy.ts` và handler cụ thể. Deploy: đọc workflow và `scripts/deploy-vps.sh`; xem [deployment.md](deployment.md).
 

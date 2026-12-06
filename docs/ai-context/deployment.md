@@ -1,5 +1,11 @@
 # Triển khai và vận hành
 
+## CI theo nhánh
+
+`.github/workflows/deploy.yml` không chạy khi push vào `dev`. Pull request vào `main` và push `main` chạy kiểm tra TypeScript, `npm test`, build Docker và kiểm tra migration trên PostgreSQL tạm; chỉ push `main` publish image và chạy job SSH deploy VPS khi cả hai job thành công. `workflow_dispatch` chỉ build/test, không deploy. Cấu hình bảo vệ nhánh và environment trên GitHub là thao tác riêng, chưa thể xác minh từ source. Test `tests/domain.test.cjs` chỉ bao phủ quy tắc thời hạn phiên và trùng vị trí U.
+
+`scripts/ci-test-migrations.sh` dựng schema theo commit gốc trên database CI rỗng, đánh dấu các migration của commit gốc là baseline, áp dụng migration mới và so sánh schema. Đây là kiểm tra nâng cấp từ schema giả lập, không tái hiện dữ liệu thực hoặc thay thế thử nghiệm trên bản sao production. Lịch sử migration hiện thiếu baseline khởi tạo database rỗng. Chưa kiểm thử đầy đủ script với PostgreSQL trong lượt sửa này vì Docker local không chạy; cần xác minh CI trên pull request trước khi merge.
+
 ## Gia hạn chứng chỉ VPS
 
 Trên VPS kho, crontab của user `step` chạy `/home/step/warehouse-cert-renew.sh` lúc 03:17 và 15:17 UTC. Script nguồn local là `scripts/renew-warehouse-certificate.sh`; bản trên VPS độc lập với checkout deploy và cần được đồng bộ khi sửa script. Job chạy Certbot trong container dùng volume Compose hiện hữu, sau đó so sánh chứng chỉ trên đĩa với chứng chỉ Nginx đang phục vụ; khi khác, kiểm tra cấu hình và reload Nginx. Log: `/home/step/warehouse-cert-renew.log`; backup crontab trước khi thêm job: `/home/step/crontab-before-cert-20261123.bak`. Let’s Encrypt staging dry-run đã thành công; lần gia hạn thực tế tiếp theo và cảnh báo lỗi tự động chưa được xác minh. Không chạy song song thêm vòng lặp Certbot mà chưa đánh giá xung đột.
