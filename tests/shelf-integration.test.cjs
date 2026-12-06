@@ -1,0 +1,82 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { PrismaClient } = require("@prisma/client");
+const bcrypt = require("bcryptjs");
+
+// Only run against a disposable database and separately started test server.
+test("shelf locations: CRUD, asset movement, assembly and restore", { skip: process.env.SHELF_INTEGRATION !== "1" }, async () => {
+  const url = new URL(process.env.DATABASE_URL || "");
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.equal(url.pathname, "/shelf_test");
+  const base = process.env.SHELF_TEST_BASE_URL;
+  assert.ok(["http://127.0.0.1:3109", "http://127.0.0.1:3110"].includes(base));
+  const db = new PrismaClient();
+  const suffix = Date.now().toString();
+  const username = `shelftest${suffix}`;
+  const password = "isolated-test-password";
+  try {
+    await db.user.create({ data: { username, name: username, passwordHash: await bcrypt.hash(password, 10), role: "ADMIN" } });
+    const warehouse = await db.warehouse.create({ data: { name: `Test ${suffix}` } });
+    const otherWarehouse = await db.warehouse.create({ data: { name: `Other ${suffix}` } });
+    const rack = await db.rack.create({ data: { name: "Rack test", warehouseId: warehouse.id } });
+    const category = await db.productCategory.create({ data: { code: `SHELFTEST${suffix}`, name: "Test", isMain: true } });
+    const componentCategory = await db.productCategory.create({ data: { code: `FANTEST${suffix}`, name: "Quạt", isMain: false } });
+    const product = await db.product.create({ data: { name: "Test server", modelNumber: `MODEL${suffix}`, vendor: "Test", categoryId: category.id } });
+    const componentProduct = await db.product.create({ data: { name: "Test fan", modelNumber: `FAN${suffix}`, vendor: "Test", categoryId: componentCategory.id } });
+    const csrfResponse = await fetch(`${base}/api/auth/csrf`);
+    const csrf = await csrfResponse.json();
+    const csrfCookie = csrfResponse.headers.getSetCookie().map(v => v.split(";")[0]).join("; ");
+    const login = await fetch(`${base}/api/auth/callback/credentials`, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", cookie: csrfCookie }, body: new URLSearchParams({ csrfToken: csrf.csrfToken, username, password, callbackUrl: base }) });
+    const cookies = login.headers.getSetCookie().map(v => v.split(";")[0]).join("; ");
+    assert.match(cookies, /next-auth\.session-token=/);
+    async function request(path, method = "GET", body) {
+      const response = await fetch(`${base}${path}`, { method, headers: { cookie: cookies, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      return { status: response.status, data: await response.json() };
+    }
+    const shelf = await request("/api/shelves", "POST", { warehouseId: warehouse.id, name: "Kệ A" });
+    assert.equal(shelf.status, 201, JSON.stringify(shelf.data));
+    assert.equal((await request("/api/shelves", "POST", { warehouseId: warehouse.id, name: "Kệ A" })).status, 409);
+    const bin = await request(`/api/shelves/${shelf.data.data.id}/bins`, "POST", { name: "A1" });
+    assert.equal(bin.status, 201, JSON.stringify(bin.data));
+    const binId = bin.data.data.id;
+    assert.equal((await request(`/api/shelves/${shelf.data.data.id}/bins`, "POST", { name: "a01" })).status, 409);
+    const padded = await request(`/api/shelves/${shelf.data.data.id}/bins/batch`, "POST", { prefix: "A", start: 1, end: 1, width: 2 });
+    assert.deepEqual(padded.data, { created: 0, skipped: 1 });
+    const batch = await request(`/api/shelves/${shelf.data.data.id}/bins/batch`, "POST", { prefix: "A", start: 1, end: 3, width: 1 });
+    assert.equal(batch.status, 200, JSON.stringify(batch.data));
+    assert.deepEqual(batch.data, { created: 2, skipped: 1 });
+    assert.equal((await request(`/api/shelves/${shelf.data.data.id}/bins/batch`, "POST", { prefix: "A", start: 1, end: 101, width: 1 })).status, 400);
+    const extraBins = await db.shelfBin.findMany({ where: { shelfId: shelf.data.data.id, name: { in: ["A2", "A3"] } } });
+    for (const extra of extraBins) assert.equal((await request(`/api/shelf-bins/${extra.id}`, "DELETE")).status, 200);
+    assert.equal((await request(`/api/shelf-bins/${binId}`, "PATCH", { name: "A2" })).status, 200);
+    assert.equal((await request("/api/assets", "POST", { serialNumber: `BAD${suffix}`, productId: product.id, warehouseId: otherWarehouse.id, shelfBinId: binId })).status, 400);
+    assert.equal((await request("/api/assets", "POST", { serialNumber: `BADRACK${suffix}`, productId: product.id, warehouseId: warehouse.id, shelfBinId: binId, rackId: rack.id })).status, 400);
+    const parent = await request("/api/assets", "POST", { serialNumber: `SERVER${suffix}`, productId: product.id, warehouseId: warehouse.id, shelfBinId: binId });
+    assert.equal(parent.status, 201, JSON.stringify(parent.data));
+    const child = await request("/api/assets", "POST", { serialNumber: `FAN${suffix}`, productId: componentProduct.id, warehouseId: warehouse.id });
+    assert.equal(child.status, 201, JSON.stringify(child.data));
+    assert.equal((await request(`/api/shelf-bins/${binId}`, "DELETE")).status, 409);
+    const attach = await request("/api/assembly", "POST", { type: "ATTACH_BULK", parentId: parent.data.id, componentIds: [child.data.id] });
+    assert.equal(attach.status, 200, JSON.stringify(attach.data));
+    assert.equal((await db.asset.findUnique({ where: { id: child.data.id } })).shelfBinId, binId);
+    assert.equal((await request(`/api/assets/${child.data.id}`, "PATCH", { shelfBinId: null })).status, 400);
+    assert.equal((await request(`/api/assets/${parent.data.id}`, "PATCH", { notes: "Test location retained" })).status, 200);
+    assert.equal((await db.asset.findUnique({ where: { id: parent.data.id } })).shelfBinId, binId);
+    assert.equal((await request(`/api/assets/${parent.data.id}`, "PATCH", { status: "DISPOSED" })).status, 200);
+    assert.equal((await request(`/api/assets/${parent.data.id}`, "PATCH", { status: "IN_STOCK" })).status, 200);
+    assert.equal((await db.asset.findUnique({ where: { id: child.data.id } })).shelfBinId, binId);
+    const list = await request(`/api/assets?shelfBinId=${binId}&rootOnly=true&page=1&pageSize=20`);
+    assert.equal(list.data.total, 1);
+    assert.equal((await request(`/api/assets/${parent.data.id}`, "DELETE")).status, 200);
+    assert.equal((await request(`/api/shelf-bins/${binId}`, "DELETE")).status, 409);
+    assert.equal((await request(`/api/assets/${parent.data.id}/restore`, "PATCH")).status, 200);
+    assert.equal((await db.asset.findUnique({ where: { id: child.data.id } })).shelfBinId, binId);
+    const move = await request(`/api/assets/${parent.data.id}`, "PATCH", { warehouseId: otherWarehouse.id, rackId: null, shelfBinId: null, rackUnit: null });
+    assert.equal(move.status, 200, JSON.stringify(move.data));
+    const movedChild = await db.asset.findUnique({ where: { id: child.data.id } });
+    assert.equal(movedChild.warehouseId, otherWarehouse.id);
+    assert.equal(movedChild.shelfBinId, null);
+    assert.equal((await request(`/api/shelf-bins/${binId}`, "DELETE")).status, 200);
+    assert.equal((await request(`/api/shelves/${shelf.data.data.id}`, "DELETE")).status, 200);
+  } finally { await db.$disconnect(); }
+});

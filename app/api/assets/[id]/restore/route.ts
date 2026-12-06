@@ -41,11 +41,13 @@ export async function PATCH(req: Request, props: Props) {
                         parentId: restoredParentId,
                         warehouseId: node.previousWarehouseId ?? node.warehouseId ?? undefined,
                         rackId: node.previousRackId ?? node.rackId ?? null,
+                        shelfBinId: node.previousShelfBinId ?? node.shelfBinId ?? null,
                         rackUnit: node.previousRackUnit ?? node.rackUnit ?? null,
                         previousStatus: null,
                         previousParentId: null,
                         previousWarehouseId: null,
                         previousRackId: null,
+                        previousShelfBinId: null,
                         previousRackUnit: null,
                     },
                 });

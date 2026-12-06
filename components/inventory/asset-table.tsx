@@ -36,6 +36,8 @@ export type AssetTableRow = {
   parentId?: string | null;
   warehouseId: string;
   rackId?: string | null;
+  shelfBinId?: string | null;
+  shelfBin?: { name: string; shelf: { name: string } } | null;
   rackUnit?: number | null;
   product: {
     id: string;
@@ -170,6 +172,7 @@ export function AssetTable({ data, loading, onRefresh, selectedIds = new Set(), 
                       </span>
                     </div>
                   )}
+                  {asset.shelfBin && <div className="text-blue-700">{asset.shelfBin.shelf.name} / {asset.shelfBin.name}</div>}
                   {asset.parentId && (
                     <div className="flex items-center gap-2 italic text-purple-600">
                       <Box className="h-3.5 w-3.5" />
@@ -265,6 +268,7 @@ export function AssetTable({ data, loading, onRefresh, selectedIds = new Set(), 
                         {asset.product?.productCategory?.isMain === true && asset.rackUnit ? ` - U${asset.rackUnit}` : ""}
                       </div>
                     )}
+                    {asset.shelfBin && <div className="text-blue-700">{asset.shelfBin.shelf.name} / {asset.shelfBin.name}</div>}
                     {/* Nếu là linh kiện con, hiển thị nó nằm trong máy nào */}
                     {asset.parentId && (
                       <div className="flex items-center gap-1.5 text-purple-600 italic">
@@ -310,6 +314,7 @@ export function AssetTable({ data, loading, onRefresh, selectedIds = new Set(), 
             },
             warehouseId: copyAsset.warehouseId,
             rackId: copyAsset.rackId,
+            shelfBinId: copyAsset.shelfBinId,
             rackUnit: copyAsset.rackUnit,
             owner: copyAsset.owner,
           }}

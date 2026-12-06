@@ -115,6 +115,7 @@ export async function POST(req: Request) {
               status: "INSTALLED",
               warehouseId: parentAsset.warehouseId,
               rackId: parentAsset.rackId,
+              shelfBinId: parentAsset.shelfBinId,
               rackUnit: null,
               installSlotType,
               installSlotName,

@@ -5,11 +5,13 @@ type AssetNode = {
   parentId?: string | null;
   warehouseId?: string | null;
   rackId?: string | null;
+  shelfBinId?: string | null;
   rackUnit?: number | null;
   previousStatus?: string | null;
   previousParentId?: string | null;
   previousWarehouseId?: string | null;
   previousRackId?: string | null;
+  previousShelfBinId?: string | null;
   previousRackUnit?: number | null;
   deletedAt?: Date | null;
 };
@@ -21,11 +23,13 @@ const TREE_SELECT = {
   parentId: true,
   warehouseId: true,
   rackId: true,
+  shelfBinId: true,
   rackUnit: true,
   previousStatus: true,
   previousParentId: true,
   previousWarehouseId: true,
   previousRackId: true,
+  previousShelfBinId: true,
   previousRackUnit: true,
   deletedAt: true,
 } as const;

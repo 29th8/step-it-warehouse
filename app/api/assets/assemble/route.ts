@@ -69,6 +69,7 @@ export async function POST(req: Request) {
           // Tự động cập nhật vị trí của linh kiện theo vị trí của máy mẹ
           warehouseId: parentAsset.warehouseId,
           rackId: parentAsset.rackId,
+          shelfBinId: parentAsset.shelfBinId,
           rackUnit: null,
         },
       });

@@ -157,6 +157,9 @@ export async function GET(req: Request) {
     // Warehouse filter
     const warehouseId = searchParams.get("warehouseId");
     if (warehouseId) whereClause.warehouseId = warehouseId;
+    const shelfBinId = searchParams.get("shelfBinId");
+    if (shelfBinId) whereClause.shelfBinId = shelfBinId;
+    if (searchParams.get("rootOnly") === "true") whereClause.parentId = null;
 
     // Parent filter (lấy linh kiện con của một server)
     const parentId = searchParams.get("parentId");
@@ -256,7 +259,7 @@ export async function GET(req: Request) {
       prisma.asset.findMany({
         where: whereClause,
         include: {
-          product: { include: { productCategory: true } }, warehouse: true, rack: true,
+          product: { include: { productCategory: true } }, warehouse: true, rack: true, shelfBin: { include: { shelf: true } },
           parent: { include: { product: { include: { productCategory: true } } } }
         },
         orderBy: { createdAt: "desc" },
@@ -430,6 +433,13 @@ export async function POST(req: Request) {
       }
     }
 
+    const selectedBinId = parentAsset?.shelfBinId || (!parentAsset && data.shelfBinId ? data.shelfBinId : null);
+    if (!parentAsset && selectedBinId) {
+      const bin = await prisma.shelfBin.findUnique({ where: { id: selectedBinId }, include: { shelf: true } });
+      if (!bin || bin.shelf.warehouseId !== data.warehouseId) return NextResponse.json({ error: "Ngăn không thuộc kho đã chọn." }, { status: 400 });
+      if (data.rackId && data.rackId !== "none") return NextResponse.json({ error: "Không thể chọn đồng thời tủ và ngăn kệ." }, { status: 400 });
+    }
+
     // 3. THỰC THI GIAO DỊCH TẠO ASSET
     const newAsset = await prisma.$transaction(async (tx) => {
       const createData: any = {
@@ -441,6 +451,7 @@ export async function POST(req: Request) {
       if (data.notes) createData.notes = data.notes;
       if (data.owner !== undefined) createData.owner = data.owner || null;
       if (data.productId) createData.product = { connect: { id: data.productId } };
+      if (selectedBinId) createData.shelfBin = { connect: { id: selectedBinId } };
       if (parentAsset) {
         createData.warehouse = { connect: { id: parentAsset.warehouseId } };
       } else if (data.warehouseId) {

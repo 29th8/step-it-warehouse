@@ -94,6 +94,28 @@ model Warehouse {
   location  String?
   racks     Rack[]
   assets    Asset[]
+  shelves   Shelf[]
+}
+
+model Shelf {
+  id          String    @id @default(cuid())
+  name        String
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+  bins        ShelfBin[]
+
+  @@unique([warehouseId, name])
+}
+
+model ShelfBin {
+  id      String  @id @default(cuid())
+  name    String
+  shelfId String
+  shelf   Shelf   @relation(fields: [shelfId], references: [id])
+  assets  Asset[] @relation("AssetShelfBin")
+  previousAssets Asset[] @relation("PreviousAssetShelfBin")
+
+  @@unique([shelfId, name])
 }
 
 // 3. Tủ Rack
@@ -127,6 +149,8 @@ model Asset {
   rackId       String?
   rack         Rack?       @relation(fields: [rackId], references: [id])
   rackUnit     Int?
+  shelfBinId   String?
+  shelfBin     ShelfBin?   @relation("AssetShelfBin", fields: [shelfBinId], references: [id], onDelete: Restrict)
   uHeight      Int         @default(1) // Chiều cao thiết bị tính bằng U
 
   // --- BỔ SUNG GIAI ĐOẠN 3: ASSEMBLY ---
@@ -152,6 +176,10 @@ model Asset {
   previousWarehouseId String?
   previousRackId     String?
   previousRackUnit   Int?
+  previousShelfBinId String?
+  previousShelfBin ShelfBin? @relation("PreviousAssetShelfBin", fields: [previousShelfBinId], references: [id], onDelete: Restrict)
+
+  @@index([shelfBinId])
 }
 
 model StockMovement {

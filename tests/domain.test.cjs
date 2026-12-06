@@ -19,6 +19,24 @@ function loadTypeScript(relativePath) {
 
 const { isSessionCurrent, sessionDeadline, SESSION_IDLE_MS, SESSION_ABSOLUTE_MS } = loadTypeScript("lib/session-policy.ts");
 const { checkRackOverlap } = loadTypeScript("lib/rack-utils.ts");
+const { makeShelfBinNames, shelfBinKey } = loadTypeScript("lib/shelf-bin-range.ts");
+
+test("tên ngăn tương đương không phân biệt chữ hoa và số 0 đầu", () => {
+  assert.equal(shelfBinKey(" A001 "), shelfBinKey("a1"));
+  assert.equal(shelfBinKey("A000"), shelfBinKey("a0"));
+  assert.notEqual(shelfBinKey("A1"), shelfBinKey("B1"));
+  assert.notEqual(shelfBinKey("A10"), shelfBinKey("A1"));
+});
+
+test("tạo tên ngăn theo khoảng, có hoặc không thêm số 0", () => {
+  assert.deepEqual(makeShelfBinNames("A", 1, 3, 1), ["A1", "A2", "A3"]);
+  assert.deepEqual(makeShelfBinNames("A", 9, 11, 2), ["A09", "A10", "A11"]);
+  assert.deepEqual(makeShelfBinNames("", 1, 1, 1), ["1"]);
+});
+
+test("từ chối khoảng ngăn không hợp lệ hoặc quá 100 ngăn", () => {
+  for (const args of [["A", 0, 2, 1], ["A", 3, 2, 1], ["A", 1, 101, 1], ["A", 1, 2, 7], ["A", 1.5, 2, 1], ["A".repeat(95), 1, 2, 1]]) assert.throws(() => makeShelfBinNames(...args));
+});
 
 test("phiên hết hạn sau 2 giờ không hoạt động", () => {
   const start = 1_700_000_000_000;
