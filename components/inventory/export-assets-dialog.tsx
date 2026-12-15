@@ -24,6 +24,11 @@ const COLUMN_OPTIONS = [
   { key: "owner", label: "Chủ sở hữu" },
   { key: "notes", label: "Ghi chú" },
   { key: "createdAt", label: "Ngày nhập" },
+  { key: "supplier", label: "Nhà cung cấp" },
+  { key: "purchaseDate", label: "Ngày mua" },
+  { key: "purchasePrice", label: "Giá mua (VND)" },
+  { key: "warrantyMonths", label: "Bảo hành (tháng)" },
+  { key: "warrantyExpiry", label: "Ngày hết hạn bảo hành" },
 ] as const;
 
 type ColumnKey = (typeof COLUMN_OPTIONS)[number]["key"];

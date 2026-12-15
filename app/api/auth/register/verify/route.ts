@@ -24,9 +24,9 @@ export async function POST(request: Request) {
     await prisma.$transaction(async (tx) => {
       const consumed = await tx.registrationChallenge.deleteMany({ where: { email, codeHash: challenge.codeHash, expiresAt: { gt: new Date() } } });
       if (consumed.count !== 1) throw new Error("CODE_ALREADY_USED");
-      await tx.user.create({ data: { username: email, verifiedEmail: email, name: challenge.name, passwordHash: challenge.passwordHash, role: "USER", isActive: true } });
+      await tx.user.create({ data: { username: email, verifiedEmail: email, name: challenge.name, passwordHash: challenge.passwordHash, role: "USER", isActive: false } });
     });
-    return NextResponse.json({ message: "Xác thực thành công. Bạn có thể đăng nhập." });
+    return NextResponse.json({ message: "Xác thực thành công. Tài khoản cần được quản trị viên kích hoạt trước khi đăng nhập." });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json({ error: "Email đã được sử dụng." }, { status: 409 });

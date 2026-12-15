@@ -4,7 +4,7 @@
 
 Danh sách dưới đây dựa trên export handler trong `app/api`; quyền và response từng nhánh chưa được kiểm chứng đầy đủ. Mọi đường dẫn có tiền tố `/api`.
 
-Đối chiếu tĩnh: 48 file `route.ts` hiện diện và từng route/method export được liệt kê. Bảng này chưa mô tả đầy đủ request, response, quyền, validation, lỗi, transaction và side effect cho **cả 48 route**. Khi thực hiện một nhiệm vụ API, mở route cùng các helper và client tương ứng; không dùng bảng này làm hợp đồng API đầy đủ. Các route được gộp trong cùng một hàng có file riêng.
+Bảng này chưa bao quát mọi route mới hoặc mô tả đầy đủ request, response, quyền, validation, lỗi, transaction và side effect. Khi thực hiện một nhiệm vụ API, mở route cùng các helper và client tương ứng; không dùng bảng này làm hợp đồng API đầy đủ. Các route được gộp trong cùng một hàng có file riêng.
 
 | Đường dẫn | Method |
 |---|---|
@@ -27,6 +27,8 @@ Danh sách dưới đây dựa trên export handler trong `app/api`; quyền và
 | `/assets/recycle-bin`, `/assets/import-template` | GET |
 | `/assets/export/report` | GET, POST |
 | `/assets/import`, `/assets/assemble`, `/assets/disassemble`, `/assets/move-component`, `/assembly` | POST |
+| `/suppliers` | GET, POST |
+| `/suppliers/[id]` | PATCH, DELETE |
 | `/warehouses` | GET, POST |
 | `/warehouses/[id]` | GET, PATCH, DELETE |
 | `/racks` | GET, POST, PATCH, DELETE |
@@ -55,3 +57,9 @@ Kệ/ngăn: `GET /api/shelves?warehouseId=...` liệt kê kệ, ngăn và số t
 `POST /api/shelves/[id]/bins/batch` nhận `prefix`, `start`, `end`, `width`; tạo tối đa 100 tên liên tiếp, bỏ qua tên đã tồn tại và trả số lượng đã tạo/bỏ qua. Kiểm tra đầu vào chung tại `lib/shelf-bin-range.ts`.
 
 Tạo hoặc đổi tên ngăn dùng cùng khóa so sánh không phân biệt hoa/thường và bỏ số 0 ở đầu nhóm số cuối (`A01` tương đương `a1`) trong từng kệ. Các endpoint ghi dùng advisory transaction lock theo kệ; dữ liệu trùng có sẵn không tự gộp. Các thao tác ghi trực tiếp ngoài những endpoint này không được khóa/kiểm tra tương đương.
+
+Khách hàng: `GET /api/customer/assets`, `GET /api/customer/summary` và `GET /api/customer/export` chỉ trả thiết bị chưa xóa có `ownerCompanyId` của tài khoản CUSTOMER đang hoạt động. Danh sách và export dùng select giới hạn trường, không trả ghi chú, lịch sử hoặc quan hệ cha/con. `proxy.ts` chỉ cho CUSTOMER truy cập `/customer`, `/customer/assets`, ba API đọc đó và `POST /api/profile/change-password` để đổi mật khẩu của chính mình; các API nội bộ khác trả 403. API đổi mật khẩu yêu cầu mật khẩu hiện tại nhưng không thu hồi các phiên đã đăng nhập. `GET/POST /api/owner-companies` dành cho ADMIN. Thay đổi công ty được tra lại từ database mỗi lần gọi.
+
+Danh sách khách hàng nhận `category`, `warehouse`, `status`, `search`, `page` và `attr_<key>`; thuộc tính được đối chiếu với định nghĩa đang hoạt động của danh mục có thiết bị thuộc công ty. Các giá trị gợi ý trong `summary.categoryDetails` chỉ được tổng hợp từ thiết bị của công ty đó. Export khách hàng dùng cùng điều kiện lọc với danh sách, bỏ phân trang; `scope=all` xuất toàn bộ công ty, `scope=custom` nhận nhiều `categories` và `statuses`. Cột xuất được giới hạn bởi `lib/customer-export-columns.ts`; file chia sheet theo danh mục và không bao gồm các trường nội bộ.
+
+Mua hàng: `/suppliers` và `/suppliers/[id]` dành cho nhân viên nội bộ; không xóa NCC đã được thiết bị tham chiếu. Danh sách và export thiết bị hỗ trợ `supplierId`, `purchaseDateFrom`, `purchaseDateTo`; khách hàng chỉ thấy NCC của thiết bị thuộc công ty mình. Nhập Excel yêu cầu tên NCC đã tồn tại và hỗ trợ ngày mua, giá mua, số tháng và ngày hết hạn bảo hành; mẫu Excel có các cột tương ứng. Admin xuất được giá mua; API và allowlist export của CUSTOMER không trả trường giá mua. Ngày được nhập dạng ngày hợp lệ; quy tắc tính hạn trong `lib/procurement.ts`.

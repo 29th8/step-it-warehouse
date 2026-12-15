@@ -20,6 +20,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { AssemblyConfigDialog } from "@/components/inventory/assembly-config-dialog";
 import { componentSlotType, getSlotNames } from "@/lib/server-slots";
 import { ShelfLocationFields } from "@/components/warehouse/shelf-location-fields";
+import { ProcurementFields } from "@/components/inventory/procurement-fields";
 
 // ==========================================
 // 1. INTERFACES
@@ -47,6 +48,12 @@ interface AssetDetail {
   status: string;
   notes?: string;
   owner?: string | null;
+  supplierId?: string | null;
+  supplier?: { name: string } | null;
+  purchaseDate?: string | null;
+  purchasePrice?: string | null;
+  warrantyMonths?: number | null;
+  warrantyExpiry?: string | null;
   productId: string;
   warehouseId: string;
   rackId?: string | null;
@@ -82,6 +89,11 @@ interface FormDataState {
   status: string;
   notes: string;
   owner: string;
+  supplierId: string;
+  purchaseDate: string;
+  purchasePrice: string;
+  warrantyMonths: string;
+  warrantyExpiry: string;
   productId: string;
   warehouseId: string;
   rackId: string;
@@ -125,7 +137,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
 
   const [formData, setFormData] = useState<FormDataState>({
     serialNumber: "", status: "", notes: "", owner: "",
-    productId: "", warehouseId: "", rackId: "", shelfBinId: "", rackUnit: "", uHeight: "1",
+    productId: "", warehouseId: "", rackId: "", shelfBinId: "", rackUnit: "", uHeight: "1", supplierId: "", purchaseDate: "", purchasePrice: "", warrantyMonths: "", warrantyExpiry: "",
     parentId: "none", installSlotType: "", installSlotName: "",
   });
   const selectedEditProduct = productsList.find(p => p.id === formData.productId) || detailData?.product;
@@ -246,6 +258,11 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
         status: assetData.status || "IN_STOCK",
         notes: assetData.notes || "",
         owner: assetData.owner || "",
+        supplierId: assetData.supplierId || "",
+        purchaseDate: assetData.purchaseDate?.slice(0, 10) || "",
+        purchasePrice: assetData.purchasePrice == null ? "" : String(assetData.purchasePrice),
+        warrantyMonths: assetData.warrantyMonths == null ? "" : String(assetData.warrantyMonths),
+        warrantyExpiry: assetData.warrantyExpiry?.slice(0, 10) || "",
         productId: assetData.productId || assetData.product?.id || "",
         warehouseId: assetData.warehouseId || assetData.warehouse?.id || "",
         rackId: assetData.rackId || assetData.rack?.id || "none",
@@ -526,6 +543,17 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                             </div>
                             {detailData.shelfBin && <div><p className="text-slate-400 text-xs mb-0.5">Kệ / Ngăn:</p><p className="font-medium text-blue-700">{detailData.shelfBin.shelf.name} / {detailData.shelfBin.name}</p></div>}
                           </div>
+                        </div>
+
+                        <div className="bg-slate-50 p-4 rounded-lg border border-slate-100">
+                          <p className="text-xs font-bold text-slate-500 mb-3 uppercase">Thông tin mua hàng và bảo hành</p>
+                          <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                            <div><dt className="text-slate-400">Nhà cung cấp</dt><dd className="font-medium">{detailData.supplier?.name || "—"}</dd></div>
+                            <div><dt className="text-slate-400">Ngày mua</dt><dd className="font-medium">{detailData.purchaseDate ? detailData.purchaseDate.slice(0, 10).split("-").reverse().join("/") : "—"}</dd></div>
+                            <div><dt className="text-slate-400">Giá mua (VND)</dt><dd className="font-medium">{detailData.purchasePrice == null ? "—" : detailData.purchasePrice}</dd></div>
+                            <div><dt className="text-slate-400">Bảo hành</dt><dd className="font-medium">{detailData.warrantyMonths == null ? "—" : `${detailData.warrantyMonths} tháng`}</dd></div>
+                            <div><dt className="text-slate-400">Ngày hết hạn bảo hành</dt><dd className="font-medium">{detailData.warrantyExpiry ? detailData.warrantyExpiry.slice(0, 10).split("-").reverse().join("/") : "—"}</dd></div>
+                          </dl>
                         </div>
 
                         {/* SECTION 3: LINH KIỆN GẮN VÀO (Nếu có) */}
@@ -890,6 +918,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                       {formData.warehouseId && <ShelfLocationFields key={formData.warehouseId} warehouseId={formData.warehouseId} value={formData.shelfBinId} disabled={formData.parentId !== "none" && !!formData.parentId} onChange={value => setFormData({ ...formData, shelfBinId: value, ...(value ? { rackId: "none", rackUnit: "" } : {}) })} />}
                     </div>
 
+                    <ProcurementFields value={formData} onChange={value => setFormData({ ...formData, ...value })} />
                     {selectedEditProductIsComponent && (
                       <div className="space-y-2">
                         <label className="text-sm font-medium text-slate-700 flex items-center gap-1.5">

@@ -5,9 +5,11 @@ import { NextResponse } from "next/server";
 
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { parseDateOnly } from "@/lib/procurement";
 
 const EXPORT_COLUMNS = {
   serialNumber: { header: "Số serial", width: 25 }, productModel: { header: "Mã sản phẩm", width: 25 }, productName: { header: "Tên sản phẩm", width: 40 }, productCategory: { header: "Danh mục", width: 22 }, status: { header: "Trạng thái", width: 18 }, warehouse: { header: "Tên kho", width: 25 }, rack: { header: "Tên rack", width: 20 }, rackUnit: { header: "Vị trí U", width: 12 }, uHeight: { header: "Chiều cao U", width: 12 }, parentSerial: { header: "Serial thiết bị cha", width: 25 }, installSlotType: { header: "Loại slot", width: 16 }, installSlotName: { header: "Tên slot DIMM/BAY", width: 20 }, owner: { header: "Chủ sở hữu", width: 18 }, notes: { header: "Ghi chú", width: 40 }, createdAt: { header: "Ngày nhập", width: 20 },
+  supplier: { header: "Nhà cung cấp", width: 25 }, purchaseDate: { header: "Ngày mua", width: 18 }, purchasePrice: { header: "Giá mua (VND)", width: 20 }, warrantyMonths: { header: "Bảo hành (tháng)", width: 20 }, warrantyExpiry: { header: "Ngày hết hạn bảo hành", width: 24 },
 } as const;
 
 type ExportColumnKey = keyof typeof EXPORT_COLUMNS;
@@ -37,6 +39,9 @@ function buildFilteredWhere(params: URLSearchParams): Prisma.AssetWhereInput {
   const category = params.get("category");
   const search = params.get("search");
   const warehouseId = params.get("warehouseId");
+  const supplierId = params.get("supplierId");
+  const dateFrom = params.get("purchaseDateFrom");
+  const dateTo = params.get("purchaseDateTo");
   const owner = params.get("owner");
   const status = params.get("status");
   const categories = (params.get("categories") || "").split(",").map((value) => value.trim()).filter(Boolean);
@@ -45,6 +50,13 @@ function buildFilteredWhere(params: URLSearchParams): Prisma.AssetWhereInput {
   const containsFilters = Array.from(params.entries()).filter(([key, value]) => key.startsWith("attrLike_") && value && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key.slice(9))).map(([key, value]) => ({ key: key.slice(9), value }));
 
   if (warehouseId) where.warehouseId = warehouseId;
+  if (supplierId) where.supplierId = supplierId;
+  if (dateFrom || dateTo) {
+    const from = dateFrom ? parseDateOnly(dateFrom) : null;
+    const to = dateTo ? parseDateOnly(dateTo) : null;
+    if (from && to && from > to) throw new Error("Khoảng ngày mua không hợp lệ.");
+    where.purchaseDate = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
+  }
   if (owner) where.owner = { contains: owner, mode: "insensitive" };
   if (search) where.OR = [{ serialNumber: { contains: search, mode: "insensitive" } }, { product: { name: { contains: search, mode: "insensitive" } } }, { product: { modelNumber: { contains: search, mode: "insensitive" } } }];
 
@@ -94,7 +106,7 @@ function getUniqueSheetName(categoryName: string, usedNames: Set<string>) {
 }
 
 async function createWorkbook(where: Prisma.AssetWhereInput, columns: ExportColumnKey[], requestedCategoryIds: string[] = []) {
-  const assets = await prisma.asset.findMany({ where, include: { product: { include: { productCategory: true } }, warehouse: true, rack: true, parent: { select: { serialNumber: true } } }, orderBy: { createdAt: "desc" } });
+  const assets = await prisma.asset.findMany({ where, include: { product: { include: { productCategory: true } }, warehouse: true, rack: true, supplier: true, parent: { select: { serialNumber: true } } }, orderBy: { createdAt: "desc" } });
   if (assets.length === 0) return null;
 
   const workbook = new ExcelJS.Workbook();
@@ -126,7 +138,7 @@ async function createWorkbook(where: Prisma.AssetWhereInput, columns: ExportColu
 
     group.assets.forEach((asset) => {
       const values: Record<ExportColumnKey, string | number> = {
-        serialNumber: asset.serialNumber, productModel: asset.product?.modelNumber || "N/A", productName: asset.product?.name || "N/A", productCategory: asset.product?.productCategory?.name || asset.product?.productCategory?.code || "N/A", status: asset.status, warehouse: asset.warehouse?.name || "N/A", rack: asset.rack?.name || "N/A", rackUnit: asset.rackUnit || "", uHeight: asset.uHeight || "", parentSerial: asset.parent?.serialNumber || "", installSlotType: formatSlotType(asset.installSlotType), installSlotName: asset.installSlotName || "", owner: asset.owner || "", notes: asset.notes || "", createdAt: new Date(asset.createdAt).toLocaleDateString("vi-VN"),
+        serialNumber: asset.serialNumber, productModel: asset.product?.modelNumber || "N/A", productName: asset.product?.name || "N/A", productCategory: asset.product?.productCategory?.name || asset.product?.productCategory?.code || "N/A", status: asset.status, warehouse: asset.warehouse?.name || "N/A", rack: asset.rack?.name || "N/A", rackUnit: asset.rackUnit || "", uHeight: asset.uHeight || "", parentSerial: asset.parent?.serialNumber || "", installSlotType: formatSlotType(asset.installSlotType), installSlotName: asset.installSlotName || "", owner: asset.owner || "", notes: asset.notes || "", createdAt: new Date(asset.createdAt).toLocaleDateString("vi-VN"), supplier: asset.supplier?.name || "", purchaseDate: asset.purchaseDate?.toISOString().slice(0, 10) || "", purchasePrice: asset.purchasePrice?.toString() || "", warrantyMonths: asset.warrantyMonths ?? "", warrantyExpiry: asset.warrantyExpiry?.toISOString().slice(0, 10) || "",
       };
       sheet.addRow(Object.fromEntries(columns.map((key) => [key, values[key]])));
     });

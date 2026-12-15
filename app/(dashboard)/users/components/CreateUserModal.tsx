@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
     Dialog,
@@ -33,7 +33,11 @@ export default function CreateUserModal({ isOpen, onClose, onSuccess }: CreateUs
         name: "",
         password: "",
         role: "USER" as Role,
+        ownerCompanyId: "",
     });
+    const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
+    const [companyName, setCompanyName] = useState("");
+    useEffect(() => { fetch("/api/owner-companies").then(res => res.json()).then(json => setCompanies(json.data || [])).catch(() => toast.error("Không tải được chủ sở hữu")); }, []);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -119,9 +123,11 @@ export default function CreateUserModal({ isOpen, onClose, onSuccess }: CreateUs
                             <SelectContent>
                                 <SelectItem value="USER">User (Người dùng)</SelectItem>
                                 <SelectItem value="ADMIN">Admin (Quản trị viên)</SelectItem>
+                                <SelectItem value="CUSTOMER">Khách hàng (chỉ xem)</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
+                    {formData.role === "CUSTOMER" && <div className="space-y-2"><Label>Chủ sở hữu</Label><Select value={formData.ownerCompanyId} onValueChange={value => setFormData({ ...formData, ownerCompanyId: value })}><SelectTrigger><SelectValue placeholder="Chọn chủ sở hữu" /></SelectTrigger><SelectContent>{companies.map(company => <SelectItem key={company.id} value={company.id}>{company.name}</SelectItem>)}</SelectContent></Select><div className="flex gap-2"><Input value={companyName} onChange={e => setCompanyName(e.target.value)} placeholder="Tên chủ sở hữu mới" aria-label="Tên chủ sở hữu mới" /><Button type="button" variant="outline" disabled={!companyName.trim()} onClick={async () => { try { const res = await fetch("/api/owner-companies", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: companyName }) }); const json = await res.json(); if (!res.ok) throw new Error(json.error); setCompanies(current => [...current, json.data]); setFormData(current => ({ ...current, ownerCompanyId: json.data.id })); setCompanyName(""); } catch (error) { toast.error(error instanceof Error ? error.message : "Không thể tạo chủ sở hữu"); } }}>Thêm</Button></div></div>}
 
                     <div className="flex justify-end gap-2 pt-4">
                         <Button type="button" variant="outline" onClick={onClose} disabled={loading}>

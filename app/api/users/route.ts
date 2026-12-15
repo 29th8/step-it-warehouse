@@ -26,6 +26,7 @@ export async function GET(req: Request) {
           username: true,
           name: true,
           role: true,
+          ownerCompanyId: true,
           isActive: true,
           createdAt: true,
         },
@@ -49,11 +50,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Unauthorized. Admin only." }, { status: 403 });
     }
 
-    const { username, password, name, role } = await req.json();
+    const { username, password, name, role, ownerCompanyId } = await req.json();
 
     if (!username || !password || !name || !role) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
+
+    if (!["ADMIN", "USER", "CUSTOMER"].includes(role)) return NextResponse.json({ error: "Vai trò không hợp lệ." }, { status: 400 });
+    if (role === "CUSTOMER" && (typeof ownerCompanyId !== "string" || !await prisma.ownerCompany.findUnique({ where: { id: ownerCompanyId } }))) return NextResponse.json({ error: "Vui lòng chọn chủ sở hữu hợp lệ." }, { status: 400 });
 
     if (password.length < 6) {
       return NextResponse.json({ error: "Password must be at least 6 characters" }, { status: 400 });
@@ -72,7 +76,7 @@ export async function POST(req: Request) {
 
     const newUser = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
-        data: { username, passwordHash, name, role },
+        data: { username, passwordHash, name, role, ownerCompanyId: role === "CUSTOMER" ? ownerCompanyId : null },
       });
 
       await tx.stockMovement.create({
