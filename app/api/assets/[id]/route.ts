@@ -8,6 +8,7 @@ import { collectAssetTree, resolveRestoredStatus } from "@/lib/asset-tree";
 import { getProductRackUnitHeight } from "@/lib/product-u-height";
 import { componentSlotType, getSlotNames } from "@/lib/server-slots";
 import { getManualStatusChangeError } from "@/lib/asset-status-rules";
+import { calculateWarrantyExpiry, parseDateOnly, parseProcurementInput } from "@/lib/procurement";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -43,6 +44,7 @@ export async function GET(req: Request, props: Props) {
         product: { include: { productCategory: true } },
         warehouse: true,
         rack: true,
+        supplier: true,
         shelfBin: { include: { shelf: true } },
         parent: { include: { product: { include: { productCategory: true } } } },
         components: { include: { product: { include: { productCategory: true } } } },
@@ -89,6 +91,10 @@ export async function PATCH(req: Request, props: Props) {
     const resolvedParams = await props.params;
     const assetId = resolvedParams.id;
     const data = await req.json();
+    let procurement: ReturnType<typeof parseProcurementInput>;
+    try { procurement = parseProcurementInput(data); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Thông tin mua hàng không hợp lệ." }, { status: 400 }); }
+    if (procurement.supplierId && !await prisma.supplier.findUnique({ where: { id: procurement.supplierId }, select: { id: true } })) return NextResponse.json({ error: "Nhà cung cấp không tồn tại." }, { status: 400 });
 
     const existingAsset = await prisma.asset.findUnique({
       where: { id: assetId },
@@ -101,6 +107,20 @@ export async function PATCH(req: Request, props: Props) {
 
     if (!existingAsset) {
       return NextResponse.json({ error: "Không tìm thấy thiết bị." }, { status: 404 });
+    }
+
+    if (data.warrantyExpiry === undefined && (data.purchaseDate !== undefined || data.warrantyMonths !== undefined)) {
+      const oldPurchaseDate = existingAsset.purchaseDate?.toISOString().slice(0, 10);
+      const oldExpiry = existingAsset.warrantyExpiry?.toISOString().slice(0, 10);
+      let wasAutomatic = !oldExpiry;
+      if (oldPurchaseDate && existingAsset.warrantyMonths !== null && oldExpiry) {
+        try { wasAutomatic = calculateWarrantyExpiry(oldPurchaseDate, existingAsset.warrantyMonths) === oldExpiry; } catch { wasAutomatic = false; }
+      }
+      if (wasAutomatic) {
+        const purchaseDate = procurement.purchaseDate === undefined ? existingAsset.purchaseDate : procurement.purchaseDate;
+        const warrantyMonths = procurement.warrantyMonths === undefined ? existingAsset.warrantyMonths : procurement.warrantyMonths;
+        procurement.warrantyExpiry = purchaseDate && warrantyMonths !== null ? parseDateOnly(calculateWarrantyExpiry(purchaseDate.toISOString().slice(0, 10), warrantyMonths)) : null;
+      } else procurement.warrantyExpiry = undefined;
     }
 
     const hasActiveRental = existingAsset.rentalContracts.length > 0;
@@ -444,6 +464,11 @@ export async function PATCH(req: Request, props: Props) {
       uHeight: targetUHeight,
       rackUnit: targetProductIsMain ? submittedRackUnit : null,
     };
+    if (procurement.supplierId !== undefined) updateData.supplier = procurement.supplierId ? { connect: { id: procurement.supplierId } } : { disconnect: true };
+    if (procurement.purchaseDate !== undefined) updateData.purchaseDate = procurement.purchaseDate;
+    if (procurement.purchasePrice !== undefined) updateData.purchasePrice = procurement.purchasePrice;
+    if (procurement.warrantyMonths !== undefined) updateData.warrantyMonths = procurement.warrantyMonths;
+    if (procurement.warrantyExpiry !== undefined) updateData.warrantyExpiry = procurement.warrantyExpiry;
 
     const attachesToParent = data.parentId && data.parentId !== "none";
     const parentChanged = attachesToParent && data.parentId !== existingAsset.parentId;
@@ -477,6 +502,14 @@ export async function PATCH(req: Request, props: Props) {
 
     // E. THỰC THI GIAO DỊCH
     const updatedAsset = await prisma.$transaction(async (tx) => {
+      if (data.owner !== undefined) {
+        const ownerName = typeof data.owner === "string" ? data.owner.trim() : "";
+        updateData.owner = ownerName || null;
+        if (ownerName) {
+          const company = await tx.ownerCompany.upsert({ where: { name: ownerName }, create: { name: ownerName }, update: {} });
+          updateData.ownerCompany = { connect: { id: company.id } };
+        } else updateData.ownerCompany = { disconnect: true };
+      }
       const asset = await tx.asset.update({
         where: { id: assetId },
         data: updateData,

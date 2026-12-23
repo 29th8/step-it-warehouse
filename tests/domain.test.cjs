@@ -19,6 +19,25 @@ function loadTypeScript(relativePath) {
 
 const { isSessionCurrent, sessionDeadline, SESSION_IDLE_MS, SESSION_ABSOLUTE_MS } = loadTypeScript("lib/session-policy.ts");
 const { checkRackOverlap } = loadTypeScript("lib/rack-utils.ts");
+const { parseDateOnly, calculateWarrantyExpiry, parseProcurementInput } = loadTypeScript("lib/procurement.ts");
+
+test("tính ngày bảo hành theo tháng, bao gồm cuối tháng và năm nhuận", () => {
+  assert.equal(calculateWarrantyExpiry("2024-01-31", 1), "2024-02-29");
+  assert.equal(calculateWarrantyExpiry("2025-01-31", 1), "2025-02-28");
+  assert.equal(calculateWarrantyExpiry("2024-02-29", 12), "2025-02-28");
+  assert.throws(() => parseDateOnly("2025-02-29"));
+  assert.throws(() => calculateWarrantyExpiry("2025-01-01", -1));
+});
+
+test("kiểm tra dữ liệu mua hàng và giữ ngày hết hạn được nhập riêng", () => {
+  const generated = parseProcurementInput({ purchaseDate: "2024-01-31", warrantyMonths: 1, purchasePrice: "12345.67" });
+  assert.equal(generated.warrantyExpiry.toISOString().slice(0, 10), "2024-02-29");
+  const manual = parseProcurementInput({ purchaseDate: "2024-01-31", warrantyMonths: 1, warrantyExpiry: "2024-03-15" });
+  assert.equal(manual.warrantyExpiry.toISOString().slice(0, 10), "2024-03-15");
+  assert.throws(() => parseProcurementInput({ purchasePrice: "-1" }));
+  assert.throws(() => parseProcurementInput({ purchasePrice: "1.234" }));
+  assert.throws(() => parseProcurementInput({ warrantyMonths: -1 }));
+});
 const { makeShelfBinNames, shelfBinKey } = loadTypeScript("lib/shelf-bin-range.ts");
 
 test("tên ngăn tương đương không phân biệt chữ hoa và số 0 đầu", () => {

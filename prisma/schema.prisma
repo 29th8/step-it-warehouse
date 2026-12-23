@@ -135,10 +135,31 @@ model Rack {
   createdAt    DateTime  @default(now())
 }
 
+model OwnerCompany {
+  id     String  @id @default(cuid())
+  name   String  @unique
+  assets Asset[]
+  users  User[]
+}
+
+model Supplier {
+  id        String  @id @default(cuid())
+  name      String  @unique
+  assets    Asset[]
+}
+
 model Asset {
   id           String      @id @default(cuid())
   serialNumber String      @unique
   owner        String?
+  supplierId   String?
+  supplier     Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  purchaseDate DateTime? @db.Date
+  purchasePrice Decimal? @db.Decimal(18, 2)
+  warrantyMonths Int?
+  warrantyExpiry DateTime? @db.Date
+  ownerCompanyId String?
+  ownerCompany OwnerCompany? @relation(fields: [ownerCompanyId], references: [id], onDelete: Restrict)
   status       AssetStatus @default(IN_STOCK)
   
   productId    String
@@ -180,6 +201,9 @@ model Asset {
   previousShelfBin ShelfBin? @relation("PreviousAssetShelfBin", fields: [previousShelfBinId], references: [id], onDelete: Restrict)
 
   @@index([shelfBinId])
+  @@index([ownerCompanyId])
+  @@index([supplierId])
+  @@index([purchaseDate])
 }
 
 model StockMovement {
@@ -258,6 +282,8 @@ model User {
   passwordHash String
   name         String
   role         Role     @default(USER)
+  ownerCompanyId String?
+  ownerCompany OwnerCompany? @relation(fields: [ownerCompanyId], references: [id], onDelete: Restrict)
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   movements         StockMovement[] @relation("ActorUser")
@@ -286,6 +312,7 @@ model RegistrationChallenge {
 enum Role {
   ADMIN
   USER
+  CUSTOMER
 }
 
 enum RentalStatus {

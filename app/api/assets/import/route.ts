@@ -6,6 +6,7 @@ import { authOptions } from "@/lib/auth";
 import { getProductRackUnitHeight } from "@/lib/product-u-height";
 import { componentSlotType, getSlotNames, validateComponentCompatibility } from "@/lib/server-slots";
 import { checkRackOverlap } from "@/lib/rack-utils";
+import { parseProcurementInput } from "@/lib/procurement";
 
 const HEADER_ALIASES: Record<string, string[]> = {
     serialNumber: ["Số serial", "SerialNumber", "Serial Number", "SN"],
@@ -20,6 +21,11 @@ const HEADER_ALIASES: Record<string, string[]> = {
     installSlotName: ["Tên slot DIMM/Bay", "SlotName", "InstallSlotName", "DIMM/Bay"],
     notes: ["Ghi chú", "Notes", "Note"],
     owner: ["Chủ sở hữu", "Owner"],
+    supplier: ["Nhà cung cấp", "NCC", "Supplier"],
+    purchaseDate: ["Ngày mua", "PurchaseDate"],
+    purchasePrice: ["Giá mua (VND)", "Giá mua", "PurchasePrice"],
+    warrantyMonths: ["Bảo hành (tháng)", "WarrantyMonths"],
+    warrantyExpiry: ["Ngày hết hạn bảo hành", "WarrantyExpiry"],
 };
 
 function readCell(row: Record<string, any>, field: keyof typeof HEADER_ALIASES) {
@@ -93,7 +99,7 @@ export async function POST(req: Request) {
                         } else if (cellValue && typeof cellValue === 'object' && 'hyperlink' in cellValue) {
                             cellValue = (cellValue as any).text;
                         }
-                        rowData[headerName] = cellValue ? cellValue.toString().trim() : null;
+                        rowData[headerName] = cellValue instanceof Date ? cellValue.toISOString().slice(0, 10) : cellValue == null ? null : cellValue.toString().trim();
                     }
                 });
                 rawData.push(rowData);
@@ -101,10 +107,11 @@ export async function POST(req: Request) {
         });
 
         // 5. Build Dictionaries for Validation (Products, Warehouses, Racks)
-        const [products, warehouses, racks] = await Promise.all([
+        const [products, warehouses, racks, suppliers] = await Promise.all([
             prisma.product.findMany({ select: { id: true, modelNumber: true, attributes: true, productCategory: { select: { code: true, isMain: true } } } }),
             prisma.warehouse.findMany({ select: { id: true, name: true } }),
-            prisma.rack.findMany({ select: { id: true, name: true, warehouseId: true, totalUnits: true } })
+            prisma.rack.findMany({ select: { id: true, name: true, warehouseId: true, totalUnits: true } }),
+            prisma.supplier.findMany({ select: { id: true, name: true } })
         ]);
 
         // Lookup Maps for O(1) checking
@@ -116,6 +123,10 @@ export async function POST(req: Request) {
             attributes: p.attributes,
         }]));
         const warehouseMap = new Map(warehouses.map(w => [w.name.toLowerCase(), w.id]));
+        const supplierMap = new Map(suppliers.map(item => [item.name.toLocaleLowerCase("vi"), item.id]));
+        const duplicateSuppliers = new Set<string>();
+        const seenSuppliers = new Set<string>();
+        for (const supplier of suppliers) { const key = supplier.name.toLocaleLowerCase("vi"); if (seenSuppliers.has(key)) duplicateSuppliers.add(key); seenSuppliers.add(key); }
         const rackMap = new Map(racks.map(r => [`${r.name.toLowerCase()}-${r.warehouseId}`, r]));
         const validStatuses = ["IN_STOCK", "INSTALLED", "DEPLOYED", "MAINTENANCE", "FAULTY"];
 
@@ -158,6 +169,16 @@ export async function POST(req: Request) {
             const owner = readCell(row, "owner") || null;
 
             const errors: string[] = [];
+            const supplierName = readCell(row, "supplier");
+            const supplierKey = supplierName.toLocaleLowerCase("vi");
+            const supplierId = supplierName && !duplicateSuppliers.has(supplierKey) ? supplierMap.get(supplierKey) : undefined;
+            if (supplierName && duplicateSuppliers.has(supplierKey)) errors.push(`Tên nhà cung cấp không duy nhất: ${supplierName}`);
+            else if (supplierName && !supplierId) errors.push(`Không tìm thấy nhà cung cấp: ${supplierName}`);
+            let procurement: ReturnType<typeof parseProcurementInput> = {};
+            try {
+                const warrantyExpiry = readCell(row, "warrantyExpiry");
+                procurement = parseProcurementInput({ supplierId, purchaseDate: readCell(row, "purchaseDate"), purchasePrice: readCell(row, "purchasePrice"), warrantyMonths: readCell(row, "warrantyMonths"), ...(warrantyExpiry ? { warrantyExpiry } : {}) });
+            } catch (error) { errors.push(error instanceof Error ? error.message : "Thông tin mua hàng không hợp lệ"); }
 
             // A. Serial Number rules
             if (!serialNumber) {
@@ -337,6 +358,7 @@ export async function POST(req: Request) {
                     installSlotType,
                     installSlotName: normalizedInstallSlotName,
                     owner,
+                    procurement,
                     notes: readCell(row, "notes") || "",
                     originalData: Object.fromEntries(Object.entries(row).filter(([key]) => key !== "_rowNum"))
                 });
@@ -379,6 +401,11 @@ export async function POST(req: Request) {
                         product: { connect: { id: vh.productId } },
                         warehouse: { connect: { id: vh.warehouseId } },
                     };
+                    if (vh.procurement?.supplierId) createData.supplier = { connect: { id: vh.procurement.supplierId } };
+                    if (vh.procurement?.purchaseDate) createData.purchaseDate = new Date(vh.procurement.purchaseDate);
+                    if (vh.procurement?.purchasePrice != null) createData.purchasePrice = vh.procurement.purchasePrice;
+                    if (vh.procurement?.warrantyMonths != null) createData.warrantyMonths = vh.procurement.warrantyMonths;
+                    if (vh.procurement?.warrantyExpiry) createData.warrantyExpiry = new Date(vh.procurement.warrantyExpiry);
 
                     if (vh.rackId) {
                         createData.rack = { connect: { id: vh.rackId } };
@@ -393,6 +420,12 @@ export async function POST(req: Request) {
                     }
 
                     return prisma.$transaction(async (tx) => {
+                        if (typeof vh.owner === "string" && vh.owner.trim()) {
+                            const name = vh.owner.trim();
+                            const company = await tx.ownerCompany.upsert({ where: { name }, create: { name }, update: {} });
+                            createData.owner = name;
+                            createData.ownerCompany = { connect: { id: company.id } };
+                        }
                         const newA = await tx.asset.create({ data: createData });
 
                         await tx.stockMovement.create({

@@ -18,6 +18,7 @@ import {
 } from "@/lib/product-options";
 import { componentSlotType, getSlotNames } from "@/lib/server-slots";
 import { ShelfLocationFields } from "@/components/warehouse/shelf-location-fields";
+import { ProcurementFields } from "@/components/inventory/procurement-fields";
 
 // Định nghĩa Interfaces
 interface BasicItem { id: string; name: string; warehouseId?: string; type?: string; }
@@ -127,6 +128,11 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
     warehouseId: "",
     rackId: "",
     shelfBinId: "",
+    supplierId: "",
+    purchaseDate: "",
+    purchasePrice: "",
+    warrantyMonths: "",
+    warrantyExpiry: "",
     rackUnit: "",
     uHeight: "1",
     status: "IN_STOCK",
@@ -761,6 +767,8 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
                 <p className="text-sm text-amber-700" role="status">Vị trí U đang thuộc thiết bị mẫu. Hãy chọn vị trí khác trước khi lưu.</p>
               )}
             </div>
+
+            <ProcurementFields value={formData} onChange={value => setFormData({ ...formData, ...value })} />
 
             <div className="space-y-2">
               <label className="text-sm font-medium text-slate-700">Ghi chú (Tùy chọn)</label>

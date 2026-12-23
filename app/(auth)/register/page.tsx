@@ -57,7 +57,7 @@ export default function RegisterPage() {
         </CardHeader>
         <CardContent>
           {success ? (
-            <p role="status" className="text-center text-sm text-green-700">Xác thực thành công. Bạn có thể đăng nhập bằng email và mật khẩu.</p>
+            <p role="status" className="text-center text-sm text-green-700">Xác thực thành công. Vui lòng chờ quản trị viên kích hoạt tài khoản trước khi đăng nhập.</p>
           ) : (
             <form onSubmit={submit} className="space-y-4">
               {codeSent ? (

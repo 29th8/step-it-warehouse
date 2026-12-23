@@ -87,6 +87,8 @@ export default function AssetListPage() {
 
   const [filterStatus, setFilterStatus] = useState("ALL");
   const [warehouseFilter, setWarehouseFilter] = useState("ALL");
+  const [supplierFilter, setSupplierFilter] = useState("ALL");
+  const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [ownerFilter, setOwnerFilter] = useState("");
   const [attributeFilters, setAttributeFilters] = useState<Record<string, string>>({});
@@ -123,8 +125,8 @@ export default function AssetListPage() {
       const value = attributeFilters[definition.key];
       return value && value !== "none";
     }).length;
-    return attributeCount + (DETAILED_STATUS_FILTERS.some((status) => status.value === filterStatus) ? 1 : 0);
-  }, [advancedDefinitions, attributeFilters, filterStatus]);
+    return attributeCount + (supplierFilter !== "ALL" ? 1 : 0) + (DETAILED_STATUS_FILTERS.some((status) => status.value === filterStatus) ? 1 : 0);
+  }, [advancedDefinitions, attributeFilters, filterStatus, supplierFilter]);
 
   const quickStatusValue = QUICK_STATUS_FILTERS.some((status) => status.value === filterStatus)
     ? filterStatus
@@ -145,10 +147,17 @@ export default function AssetListPage() {
       ownerFilter,
       filterStatus,
       warehouseFilter,
+      supplierFilter,
       attributeFilters,
       definitionIds: selectedDefinitions.map((definition) => definition.id),
     });
-  }, [activeCategory, searchQuery, ownerFilter, filterStatus, warehouseFilter, attributeFilters, selectedDefinitions]);
+  }, [activeCategory, searchQuery, ownerFilter, filterStatus, warehouseFilter, supplierFilter, attributeFilters, selectedDefinitions]);
+
+  const fetchSuppliers = useCallback(() => {
+    fetch("/api/suppliers").then(res => res.json()).then(json => setSuppliers(Array.isArray(json.data) ? json.data : [])).catch(() => toast.error("Không tải được nhà cung cấp"));
+  }, []);
+
+  useEffect(() => { fetchSuppliers(); }, [fetchSuppliers]);
 
   const lastAssetFilterSignature = useRef(assetFilterSignature);
 
@@ -215,6 +224,7 @@ export default function AssetListPage() {
     if (ownerFilter) params.append("owner", ownerFilter);
     if (filterStatus !== "ALL") params.append("status", filterStatus);
     if (warehouseFilter !== "ALL") params.append("warehouseId", warehouseFilter);
+    if (supplierFilter !== "ALL") params.append("supplierId", supplierFilter);
 
     for (const definition of selectedDefinitions) {
       const value = attributeFilters[definition.key];
@@ -228,7 +238,7 @@ export default function AssetListPage() {
     }
 
     return params;
-  }, [activeCategory, searchQuery, ownerFilter, filterStatus, warehouseFilter, selectedDefinitions, attributeFilters]);
+  }, [activeCategory, searchQuery, ownerFilter, filterStatus, warehouseFilter, supplierFilter, selectedDefinitions, attributeFilters]);
 
   const buildCategoryCountParams = useCallback(() => {
     const params = new URLSearchParams();
@@ -238,9 +248,10 @@ export default function AssetListPage() {
     if (ownerFilter) params.append("owner", ownerFilter);
     if (filterStatus !== "ALL") params.append("status", filterStatus);
     if (warehouseFilter !== "ALL") params.append("warehouseId", warehouseFilter);
+    if (supplierFilter !== "ALL") params.append("supplierId", supplierFilter);
 
     return params;
-  }, [searchQuery, ownerFilter, filterStatus, warehouseFilter]);
+  }, [searchQuery, ownerFilter, filterStatus, warehouseFilter, supplierFilter]);
 
   const fetchAssets = useCallback(async (targetPage: number) => {
     if (!activeCategory) {
@@ -309,6 +320,7 @@ export default function AssetListPage() {
     fetchAssets(page);
     fetchCategoryCounts();
     fetchWarehouses();
+    fetchSuppliers();
     if (activeCategory === "MEMORY") {
       fetchRamSpeedOptions().catch(() => setRamSpeedOptions([]));
     }
@@ -325,6 +337,7 @@ export default function AssetListPage() {
   };
 
   const clearAdvancedFilters = () => {
+    setSupplierFilter("ALL");
     setAttributeFilters((prev) => {
       const next = { ...prev };
       for (const definition of advancedDefinitions) {
@@ -340,6 +353,7 @@ export default function AssetListPage() {
   const clearAllFilters = () => {
     setFilterStatus("ALL");
     setWarehouseFilter("ALL");
+    setSupplierFilter("ALL");
     setOwnerFilter("");
     setSearchQuery("");
     setAttributeFilters({});
@@ -564,6 +578,7 @@ export default function AssetListPage() {
           </div>
 
           <div className="flex gap-2 overflow-x-auto pb-1 md:hidden">
+            <Button type="button" variant="outline" onClick={() => setAdvancedFilterOpen(true)}><SlidersHorizontal className="h-4 w-4" /> Bộ lọc chi tiết{activeAdvancedFilterCount > 0 && ` (${activeAdvancedFilterCount})`}</Button>
             <ImportAssetModal onRefresh={refreshAll} />
             <ExportAssetsDialog filterParams={buildParams(1)} filteredCount={total} selectedIds={Array.from(selectedAssetIds)} categories={categories} />
             <CreateAssetModal onRefresh={refreshAll} />
@@ -664,6 +679,7 @@ export default function AssetListPage() {
                     </SheetTitle>
                   </SheetHeader>
                   <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                    <div className="space-y-2"><label className="text-sm font-bold text-slate-900">Nhà cung cấp</label><Select value={supplierFilter} onValueChange={setSupplierFilter}><SelectTrigger aria-label="Lọc theo nhà cung cấp" className="w-full bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">Tất cả NCC</SelectItem>{suppliers.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select></div>
                     <div className="space-y-3">
                       <p className="text-sm font-bold text-slate-900">Trạng thái chi tiết</p>
                       <div className="grid gap-2 sm:grid-cols-2">

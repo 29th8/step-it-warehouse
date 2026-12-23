@@ -17,7 +17,7 @@ export async function PATCH(
 
         const { id } = await params;
         const body = await req.json();
-        const { name, role, isActive } = body;
+        const { name, role, isActive, ownerCompanyId } = body;
 
         const existingUser = await prisma.user.findUnique({
             where: { id },
@@ -26,6 +26,10 @@ export async function PATCH(
         if (!existingUser) {
             return NextResponse.json({ error: "User not found" }, { status: 404 });
         }
+        if (role !== undefined && !["ADMIN", "USER", "CUSTOMER"].includes(role)) return NextResponse.json({ error: "Vai trò không hợp lệ." }, { status: 400 });
+        const targetRole = role || existingUser.role;
+        const companyId = ownerCompanyId === undefined ? existingUser.ownerCompanyId : ownerCompanyId;
+        if (targetRole === "CUSTOMER" && (typeof companyId !== "string" || !await prisma.ownerCompany.findUnique({ where: { id: companyId } }))) return NextResponse.json({ error: "Vui lòng chọn chủ sở hữu hợp lệ." }, { status: 400 });
 
         // Determine what changed for logging
         let actionType: "UPDATE_USER" | "DISABLE_USER" | "ENABLE_USER" = "UPDATE_USER";
@@ -47,6 +51,7 @@ export async function PATCH(
                 data: {
                     ...(name && { name }),
                     ...(role && { role }),
+                    ownerCompanyId: targetRole === "CUSTOMER" ? companyId : null,
                     ...(isActive !== undefined && { isActive }),
                 },
             });
@@ -54,6 +59,7 @@ export async function PATCH(
             const changes = [
                 existingUser.name !== user.name && "họ tên",
                 existingUser.role !== user.role && `vai trò ${existingUser.role} → ${user.role}`,
+                existingUser.ownerCompanyId !== user.ownerCompanyId && "chủ sở hữu",
             ].filter(Boolean);
             if (changes.length > 0) actionNote += `. Thay đổi: ${changes.join(", ")}`;
 

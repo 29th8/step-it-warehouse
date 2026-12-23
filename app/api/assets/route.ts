@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { checkRackOverlap } from "@/lib/rack-utils"; // Đảm bảo bạn đã tạo file này
 import { getProductRackUnitHeight } from "@/lib/product-u-height";
 import { componentSlotType, getSlotNames } from "@/lib/server-slots";
+import { parseDateOnly, parseProcurementInput } from "@/lib/procurement";
 
 function serializeAsset(asset: any): any {
   const product = asset.product
@@ -157,6 +158,18 @@ export async function GET(req: Request) {
     // Warehouse filter
     const warehouseId = searchParams.get("warehouseId");
     if (warehouseId) whereClause.warehouseId = warehouseId;
+    const supplierId = searchParams.get("supplierId");
+    if (supplierId) whereClause.supplierId = supplierId;
+    const dateFrom = searchParams.get("purchaseDateFrom");
+    const dateTo = searchParams.get("purchaseDateTo");
+    if (dateFrom || dateTo) {
+      try {
+        const from = dateFrom ? parseDateOnly(dateFrom) : null;
+        const to = dateTo ? parseDateOnly(dateTo) : null;
+        if (from && to && from > to) throw new Error("Khoảng ngày mua không hợp lệ.");
+        whereClause.purchaseDate = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
+      } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Ngày mua không hợp lệ." }, { status: 400 }); }
+    }
     const shelfBinId = searchParams.get("shelfBinId");
     if (shelfBinId) whereClause.shelfBinId = shelfBinId;
     if (searchParams.get("rootOnly") === "true") whereClause.parentId = null;
@@ -300,6 +313,10 @@ export async function POST(req: Request) {
     const userId = currentUser.id;
 
     const data = await req.json();
+    let procurement: ReturnType<typeof parseProcurementInput>;
+    try { procurement = parseProcurementInput(data); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Thông tin mua hàng không hợp lệ." }, { status: 400 }); }
+    if (procurement.supplierId && !await prisma.supplier.findUnique({ where: { id: procurement.supplierId }, select: { id: true } })) return NextResponse.json({ error: "Nhà cung cấp không tồn tại." }, { status: 400 });
 
     if (!data.serialNumber || data.serialNumber.trim() === "") {
       return NextResponse.json({ error: "Serial Number không được để trống." }, { status: 400 });
@@ -447,9 +464,21 @@ export async function POST(req: Request) {
         status: parentAsset ? "INSTALLED" : (data.status || "IN_STOCK"),
         uHeight: productUHeight,
       };
+      if (procurement.supplierId) createData.supplier = { connect: { id: procurement.supplierId } };
+      if (procurement.purchaseDate !== undefined) createData.purchaseDate = procurement.purchaseDate;
+      if (procurement.purchasePrice !== undefined) createData.purchasePrice = procurement.purchasePrice;
+      if (procurement.warrantyMonths !== undefined) createData.warrantyMonths = procurement.warrantyMonths;
+      if (procurement.warrantyExpiry !== undefined) createData.warrantyExpiry = procurement.warrantyExpiry;
 
       if (data.notes) createData.notes = data.notes;
-      if (data.owner !== undefined) createData.owner = data.owner || null;
+      if (data.owner !== undefined) {
+        const ownerName = typeof data.owner === "string" ? data.owner.trim() : "";
+        createData.owner = ownerName || null;
+        if (ownerName) {
+          const ownerCompany = await tx.ownerCompany.upsert({ where: { name: ownerName }, create: { name: ownerName }, update: {} });
+          createData.ownerCompany = { connect: { id: ownerCompany.id } };
+        }
+      }
       if (data.productId) createData.product = { connect: { id: data.productId } };
       if (selectedBinId) createData.shelfBin = { connect: { id: selectedBinId } };
       if (parentAsset) {

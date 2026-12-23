@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { User, Role } from "@prisma/client";
 import { toast } from "sonner";
 import {
@@ -34,7 +34,10 @@ export default function EditUserModal({ user, isOpen, onClose, onSuccess }: Edit
         name: user.name,
         role: user.role,
         isActive: user.isActive,
+        ownerCompanyId: user.ownerCompanyId || "",
     });
+    const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
+    useEffect(() => { fetch("/api/owner-companies").then(res => res.json()).then(json => setCompanies(json.data || [])).catch(() => toast.error("Không tải được chủ sở hữu")); }, []);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -94,9 +97,11 @@ export default function EditUserModal({ user, isOpen, onClose, onSuccess }: Edit
                             <SelectContent>
                                 <SelectItem value="USER">User (Người dùng)</SelectItem>
                                 <SelectItem value="ADMIN">Admin (Quản trị viên)</SelectItem>
+                                <SelectItem value="CUSTOMER">Khách hàng (chỉ xem)</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
+                    {formData.role === "CUSTOMER" && <div className="space-y-2"><Label>Chủ sở hữu</Label><Select value={formData.ownerCompanyId} onValueChange={value => setFormData({ ...formData, ownerCompanyId: value })}><SelectTrigger><SelectValue placeholder="Chọn chủ sở hữu" /></SelectTrigger><SelectContent>{companies.map(company => <SelectItem key={company.id} value={company.id}>{company.name}</SelectItem>)}</SelectContent></Select></div>}
 
                     <div className="flex items-center space-x-2 pt-2">
                         <Checkbox
