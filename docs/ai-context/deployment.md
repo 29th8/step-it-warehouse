@@ -2,7 +2,13 @@
 
 ## CI theo nhánh
 
-`.github/workflows/deploy.yml` không chạy khi push vào `dev`. Pull request vào `main` và push `main` chạy kiểm tra TypeScript, `npm test`, build Docker và kiểm tra migration trên PostgreSQL tạm; chỉ push `main` publish image và chạy job SSH deploy VPS khi cả hai job thành công. `workflow_dispatch` chỉ build/test, không deploy. Cấu hình bảo vệ nhánh và environment trên GitHub là thao tác riêng, chưa thể xác minh từ source. Test `tests/domain.test.cjs` chỉ bao phủ quy tắc thời hạn phiên và trùng vị trí U.
+Luồng pull: VPS dùng HTTPS đi ra GitHub và GHCR, không cần kết nối VPN từ máy cá nhân hay SSH từ GitHub. Repo, API workflow và image phải đọc được từ VPS. Job `Approve production pull` thành công là cho phép triển khai, không phải xác nhận app đã chạy. Không đổi tên workflow/job mà chưa đồng bộ `scripts/pull-release.sh`.
+
+Trên VPS cần Git, curl, jq, Docker Compose và systemd. Cài `scripts/pull-release.sh` vào `/usr/local/lib/warehouse/pull-release.sh`, hai unit trong `scripts/systemd/` vào `/etc/systemd/system/`. Kiểm tra user, đường dẫn checkout, xác minh SHA nền đã triển khai và khởi tạo `.deploy/pull/accepted` bằng SHA đó một lần. Chạy `systemctl daemon-reload` và `systemctl enable --now warehouse-pull.timer`. Bản script cài ngoài checkout cần cập nhật riêng.
+
+Timer chạy sau mỗi 3 phút. Kiểm tra bằng `journalctl -u warehouse-pull.service`, `systemctl list-timers warehouse-pull.timer` và `.deploy/pull/accepted`. Chạy `bash /usr/local/lib/warehouse/pull-release.sh --check` từ thư mục app để kiểm tra mà không checkout/deploy. Chỉ thay đổi CI, tài liệu và script triển khai thì cập nhật checkout, không restart app. Nếu deploy lỗi, kiểm tra backup, migration, image và health trước khi đổi tên `.deploy/pull/attempted` để cho phép thử lại cùng SHA. Không tự restore DB. Tạm ngừng kiểm tra mới bằng `systemctl stop warehouse-pull.timer`.
+
+`.github/workflows/deploy.yml` không chạy khi push vào `dev`. Pull request vào `main` và push `main` chạy kiểm tra TypeScript, `npm test`, build Docker và kiểm tra migration trên PostgreSQL tạm; chỉ push `main` publish image và cho phép VPS lấy bản qua HTTPS khi cả hai job thành công. `workflow_dispatch` chỉ build/test, không deploy. Cấu hình bảo vệ nhánh và environment trên GitHub là thao tác riêng, chưa thể xác minh từ source. Test `tests/domain.test.cjs` chỉ bao phủ quy tắc thời hạn phiên và trùng vị trí U.
 
 `scripts/ci-test-migrations.sh` dựng schema theo commit gốc trên database CI rỗng, đánh dấu các migration của commit gốc là baseline, áp dụng migration mới và so sánh schema. Đây là kiểm tra nâng cấp từ schema giả lập, không tái hiện dữ liệu thực hoặc thay thế thử nghiệm trên bản sao production. Lịch sử migration hiện thiếu baseline khởi tạo database rỗng. Chưa kiểm thử đầy đủ script với PostgreSQL trong lượt sửa này vì Docker local không chạy; cần xác minh CI trên pull request trước khi merge.
 
@@ -22,7 +28,7 @@ Khi thử migration vào database rỗng, `prisma migrate deploy` thất bại �
 
 Repo khai báo Dockerfile Node 20 Alpine đa giai đoạn, Next standalone và Prisma CLI; Compose khai báo app, PostgreSQL 16, Nginx, cron và Certbot. PostgreSQL dùng volume được đặt tên; không giả định database local và production giống nhau.
 
-Workflow `.github/workflows/deploy.yml` chạy typecheck/build, push image GHCR theo SHA và SSH tới VPS khi push main. Bước deploy kiểm tra tracked changes, fetch/checkout commit, gọi `scripts/deploy-vps.sh`. Script pull image, backup, migrate, thay container và chờ health; rollback chỉ là app image, không phục hồi DB. `scripts/backup.sh` dùng pg_dump/gzip, kiểm tra gzip và dọn backup cũ theo retention; gzip hợp lệ không chứng minh restore thành công.
+Workflow `.github/workflows/deploy.yml` chạy typecheck/build, push image GHCR theo SHA và cho phép VPS chủ động lấy bản khi push main. Bước deploy kiểm tra tracked changes, fetch/checkout commit, gọi `scripts/deploy-vps.sh`. Script pull image, backup, migrate, thay container và chờ health; rollback chỉ là app image, không phục hồi DB. `scripts/backup.sh` dùng pg_dump/gzip, kiểm tra gzip và dọn backup cũ theo retention; gzip hợp lệ không chứng minh restore thành công.
 
 Workflow và `scripts/cleanup-docker-vps.sh` dọn cache/image; thao tác có thể ảnh hưởng Docker dùng chung host. Cleanup sau khi app healthy có thể làm job báo thất bại dù app mới đã chạy. Migration có thể không tương thích image cũ. Nginx tham chiếu `inventory-mcp` không thấy khai báo trong Compose; phụ thuộc môi trường thực tế.
 
