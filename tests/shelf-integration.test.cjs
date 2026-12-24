@@ -15,6 +15,8 @@ test("shelf locations: CRUD, asset movement, assembly and restore", { skip: proc
   const username = `shelftest${suffix}`;
   const password = "isolated-test-password";
   try {
+    const constraints = await db.$queryRaw`SELECT 1 FROM pg_constraint WHERE conname = 'Asset_one_location_check' AND conrelid = '"Asset"'::regclass`;
+    assert.equal(constraints.length, 1, "Test database must include the shelf location migration constraint");
     await db.user.create({ data: { username, name: username, passwordHash: await bcrypt.hash(password, 10), role: "ADMIN" } });
     const warehouse = await db.warehouse.create({ data: { name: `Test ${suffix}` } });
     const otherWarehouse = await db.warehouse.create({ data: { name: `Other ${suffix}` } });
@@ -53,12 +55,36 @@ test("shelf locations: CRUD, asset movement, assembly and restore", { skip: proc
     assert.equal((await request("/api/assets", "POST", { serialNumber: `BADRACK${suffix}`, productId: product.id, warehouseId: warehouse.id, shelfBinId: binId, rackId: rack.id })).status, 400);
     const parent = await request("/api/assets", "POST", { serialNumber: `SERVER${suffix}`, productId: product.id, warehouseId: warehouse.id, shelfBinId: binId });
     assert.equal(parent.status, 201, JSON.stringify(parent.data));
+    const detail = await request(`/api/assets/${parent.data.id}`);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.data.shelfBinId, binId);
+    assert.equal(detail.data.shelfBin.name, "A2");
+    assert.equal(detail.data.shelfBin.shelf.name, "Kệ A");
+    const secondBin = await request(`/api/shelves/${shelf.data.data.id}/bins`, "POST", { name: "B1" });
+    assert.equal(secondBin.status, 201);
     const child = await request("/api/assets", "POST", { serialNumber: `FAN${suffix}`, productId: componentProduct.id, warehouseId: warehouse.id });
     assert.equal(child.status, 201, JSON.stringify(child.data));
     assert.equal((await request(`/api/shelf-bins/${binId}`, "DELETE")).status, 409);
     const attach = await request("/api/assembly", "POST", { type: "ATTACH_BULK", parentId: parent.data.id, componentIds: [child.data.id] });
     assert.equal(attach.status, 200, JSON.stringify(attach.data));
     assert.equal((await db.asset.findUnique({ where: { id: child.data.id } })).shelfBinId, binId);
+    const supplier = await db.supplier.create({ data: { name: `Supplier ${suffix}` } });
+    const toRack = await request(`/api/assets/${parent.data.id}`, "PATCH", { serialNumber: parent.data.serialNumber, status: "IN_STOCK", notes: "test", owner: `Owner ${suffix}`, productId: product.id, warehouseId: warehouse.id, rackId: rack.id, shelfBinId: null, rackUnit: 9, parentId: null, installSlotType: null, installSlotName: null, supplierId: supplier.id, purchaseDate: "2026-03-12", purchasePrice: "9000000", warrantyMonths: "12", warrantyExpiry: "2027-03-12" });
+    assert.equal(toRack.status, 200, JSON.stringify(toRack.data));
+    const childInRack = await db.asset.findUnique({ where: { id: child.data.id } });
+    assert.equal(childInRack.rackId, rack.id);
+    assert.equal(childInRack.shelfBinId, null);
+    const toBin = await request(`/api/assets/${parent.data.id}`, "PATCH", { warehouseId: warehouse.id, rackId: null, shelfBinId: binId, rackUnit: null, parentId: null });
+    assert.equal(toBin.status, 200, JSON.stringify(toBin.data));
+    const childInBin = await db.asset.findUnique({ where: { id: child.data.id } });
+    assert.equal(childInBin.rackId, null);
+    assert.equal(childInBin.shelfBinId, binId);
+    const edit = await request(`/api/assets/${parent.data.id}`, "PATCH", { serialNumber: parent.data.serialNumber, status: "IN_STOCK", notes: "", owner: "", productId: product.id, warehouseId: warehouse.id, rackId: null, shelfBinId: secondBin.data.data.id, rackUnit: null, parentId: null, supplierId: "", purchaseDate: "", purchasePrice: "", warrantyMonths: "", warrantyExpiry: "" });
+    assert.equal(edit.status, 200, JSON.stringify(edit.data));
+    assert.equal((await request(`/api/assets/${parent.data.id}`)).data.shelfBinId, secondBin.data.data.id);
+    assert.equal((await db.asset.findUnique({ where: { id: child.data.id } })).shelfBinId, secondBin.data.data.id);
+    const moveBack = await request(`/api/assets/${parent.data.id}`, "PATCH", { shelfBinId: binId, rackId: null });
+    assert.equal(moveBack.status, 200, JSON.stringify(moveBack.data));
     assert.equal((await request(`/api/assets/${child.data.id}`, "PATCH", { shelfBinId: null })).status, 400);
     assert.equal((await request(`/api/assets/${parent.data.id}`, "PATCH", { notes: "Test location retained" })).status, 200);
     assert.equal((await db.asset.findUnique({ where: { id: parent.data.id } })).shelfBinId, binId);
@@ -77,6 +103,7 @@ test("shelf locations: CRUD, asset movement, assembly and restore", { skip: proc
     assert.equal(movedChild.warehouseId, otherWarehouse.id);
     assert.equal(movedChild.shelfBinId, null);
     assert.equal((await request(`/api/shelf-bins/${binId}`, "DELETE")).status, 200);
+    assert.equal((await request(`/api/shelf-bins/${secondBin.data.data.id}`, "DELETE")).status, 200);
     assert.equal((await request(`/api/shelves/${shelf.data.data.id}`, "DELETE")).status, 200);
   } finally { await db.$disconnect(); }
 });

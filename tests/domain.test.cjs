@@ -20,6 +20,23 @@ function loadTypeScript(relativePath) {
 const { isSessionCurrent, sessionDeadline, SESSION_IDLE_MS, SESSION_ABSOLUTE_MS } = loadTypeScript("lib/session-policy.ts");
 const { checkRackOverlap } = loadTypeScript("lib/rack-utils.ts");
 const { parseDateOnly, calculateWarrantyExpiry, parseProcurementInput } = loadTypeScript("lib/procurement.ts");
+const { compareComponentSlots } = loadTypeScript("lib/server-slots.ts");
+const { chooseMatchingCategory } = loadTypeScript("lib/asset-category-selection.ts");
+
+test("chọn danh mục có kết quả và giữ danh mục hiện tại khi phù hợp", () => {
+  const categories = [{ code: "SERVER" }, { code: "MEMORY" }, { code: "STORAGE" }];
+  assert.equal(chooseMatchingCategory("SERVER", categories, { MEMORY: 2, STORAGE: 4 }), "MEMORY");
+  assert.equal(chooseMatchingCategory("STORAGE", categories, { MEMORY: 2, STORAGE: 4 }), "STORAGE");
+  assert.equal(chooseMatchingCategory("SERVER", categories, {}), "SERVER");
+});
+
+test("sắp xếp BAY và DIMM theo số, vị trí trống xuống cuối", () => {
+  const values = ["Bay 10", null, "Bay 2", "Bay 1", "Bay 9"];
+  assert.deepEqual(values.map(installSlotName => ({ installSlotName })).sort(compareComponentSlots).map(item => item.installSlotName), ["Bay 1", "Bay 2", "Bay 9", "Bay 10", null]);
+  const dimms = ["DIMM 12", "DIMM 2", "DIMM 1"];
+  assert.deepEqual(dimms.map(installSlotName => ({ installSlotName })).sort(compareComponentSlots).map(item => item.installSlotName), ["DIMM 1", "DIMM 2", "DIMM 12"]);
+  assert.ok(compareComponentSlots({ installSlotName: "Bay 1", serialNumber: "SN2" }, { installSlotName: "Bay 1", serialNumber: "SN10" }) < 0);
+});
 
 test("tính ngày bảo hành theo tháng, bao gồm cuối tháng và năm nhuận", () => {
   assert.equal(calculateWarrantyExpiry("2024-01-31", 1), "2024-02-29");

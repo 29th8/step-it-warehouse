@@ -488,12 +488,6 @@ export async function PATCH(req: Request, props: Props) {
 
     if (data.productId) updateData.product = { connect: { id: data.productId } };
     if (data.warehouseId || targetParentAsset) updateData.warehouse = { connect: { id: effectiveWarehouseId } };
-    if (effectiveRackId) {
-      updateData.rack = { connect: { id: effectiveRackId } };
-    } else {
-      updateData.rack = { disconnect: true };
-    }
-    updateData.shelfBin = effectiveBinId ? { connect: { id: effectiveBinId } } : { disconnect: true };
     if (data.parentId && data.parentId !== "none") {
       updateData.parent = { connect: { id: data.parentId } };
     } else if (data.parentId === null || data.parentId === "none") {
@@ -502,6 +496,11 @@ export async function PATCH(req: Request, props: Props) {
 
     // E. THỰC THI GIAO DỊCH
     const updatedAsset = await prisma.$transaction(async (tx) => {
+      // Both columns must change together to satisfy Asset_one_location_check.
+      await tx.asset.updateMany({
+        where: { id: assetId },
+        data: { rackId: effectiveRackId, shelfBinId: effectiveBinId },
+      });
       if (data.owner !== undefined) {
         const ownerName = typeof data.owner === "string" ? data.owner.trim() : "";
         updateData.owner = ownerName || null;

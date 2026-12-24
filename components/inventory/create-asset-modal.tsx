@@ -48,11 +48,12 @@ type AiAssemblyResult = {
   issues: { severity: "ERROR" | "WARNING"; message: string; source: "SYSTEM" | "HERMES" }[];
 };
 
-function RackUnitFields({ formData, setFormData, racksList, allowRackUnit }: {
+function RackUnitFields({ formData, setFormData, racksList, allowRackUnit, onRackChange }: {
   formData: any;
   setFormData: (v: any) => void;
   racksList: BasicItem[];
   allowRackUnit: boolean;
+  onRackChange: () => void;
 }) {
   const selectedRack = racksList.find(r => r.id === formData.rackId);
   const isStorage = selectedRack?.type === "STORAGE";
@@ -61,7 +62,7 @@ function RackUnitFields({ formData, setFormData, racksList, allowRackUnit }: {
     <div className="grid grid-cols-3 gap-4 animate-in slide-in-from-top-2">
       <div className="col-span-2 space-y-2">
         <label className="text-sm font-medium text-slate-700">Tủ Rack</label>
-        <Select value={formData.rackId} onValueChange={(v: string) => setFormData({ ...formData, rackId: v === "none" ? "" : v, rackUnit: "", shelfBinId: v === "none" ? formData.shelfBinId : "" })}>
+        <Select value={formData.rackId} onValueChange={(v: string) => { onRackChange(); setFormData({ ...formData, rackId: v === "none" ? "" : v, rackUnit: "", shelfBinId: v === "none" ? formData.shelfBinId : "" }); }}>
           <SelectTrigger className="bg-white"><SelectValue placeholder="Chọn Tủ" /></SelectTrigger>
           <SelectContent className="bg-white max-h-[200px]">
             <SelectItem value="none" className="text-slate-400 italic">-- Để ngoài --</SelectItem>
@@ -95,6 +96,7 @@ function RackUnitFields({ formData, setFormData, racksList, allowRackUnit }: {
 export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAssetProps) {
   const [isOpen, setIsOpen] = useState(Boolean(copyFrom));
   const [isSaving, setIsSaving] = useState(false);
+  const [shelfPending, setShelfPending] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
 
   // States danh mục
@@ -333,6 +335,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
     setIsOpen(open);
     if (!open && copyFrom) onCopyClose?.();
     if (open) {
+      setShelfPending(false);
       setFormData(initialForm);
       setSelCategory(""); setSelType("");
       setSelGeneration(""); setSelCapacity(""); setSelAttrType(""); setSelInterface(""); setSelSeries(""); setSearchQuery("");
@@ -344,6 +347,10 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (shelfPending && !formData.parentId) {
+      toast.error("Vui lòng chọn ngăn trong kệ hoặc bỏ chọn kệ.");
+      return;
+    }
     if (!formData.serialNumber || !formData.productId || !formData.warehouseId) {
       toast.error("Vui lòng điền đầy đủ Mã SN, Sản phẩm và Kho hàng!");
       return;
@@ -746,7 +753,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
             <div className="space-y-4 border p-4 rounded-lg bg-slate-50/50">
               <div className="space-y-2">
                 <label className="text-sm font-medium text-slate-700">Kho hàng (Warehouse) *</label>
-                <Select required value={formData.warehouseId} onValueChange={(v) => setFormData({ ...formData, warehouseId: v, rackId: "", rackUnit: "", shelfBinId: "" })}>
+                <Select required value={formData.warehouseId} onValueChange={(v) => { setShelfPending(false); setFormData({ ...formData, warehouseId: v, rackId: "", rackUnit: "", shelfBinId: "" }); }}>
                   <SelectTrigger className="bg-white"><SelectValue placeholder="Chọn kho" /></SelectTrigger>
                   <SelectContent className="bg-white">
                     {warehousesList.map((w) => (<SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>))}
@@ -756,13 +763,14 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
 
               {formData.warehouseId && (
                 <RackUnitFields
+                  onRackChange={() => setShelfPending(false)}
                   formData={formData}
                   setFormData={setFormData}
                   racksList={racksList}
                   allowRackUnit={selectedProductIsMain}
                 />
               )}
-              {formData.warehouseId && !formData.parentId && <ShelfLocationFields key={formData.warehouseId} warehouseId={formData.warehouseId} value={formData.shelfBinId} onChange={value => setFormData({ ...formData, shelfBinId: value, ...(value ? { rackId: "", rackUnit: "" } : {}) })} />}
+              {formData.warehouseId && !formData.parentId && <ShelfLocationFields key={`${formData.warehouseId}:${formData.rackId}`} warehouseId={formData.warehouseId} value={formData.shelfBinId} onPendingChange={setShelfPending} onChange={value => setFormData({ ...formData, shelfBinId: value, ...(value ? { rackId: "", rackUnit: "" } : {}) })} />}
               {copyFrom?.rackId && copyFrom.rackUnit && selectedProductIsMain && formData.rackId === copyFrom.rackId && formData.rackUnit === String(copyFrom.rackUnit) && (
                 <p className="text-sm text-amber-700" role="status">Vị trí U đang thuộc thiết bị mẫu. Hãy chọn vị trí khác trước khi lưu.</p>
               )}

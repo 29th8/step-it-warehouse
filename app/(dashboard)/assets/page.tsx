@@ -15,6 +15,7 @@ import { ImportAssetModal } from "@/components/inventory/import-asset-modal";
 import { ExportAssetsDialog } from "@/components/inventory/export-assets-dialog";
 import type { ProductCategoryOption } from "@/components/products/product-category-manager";
 import type { ProductAttributeDefinition } from "@/components/products/product-attribute-fields";
+import { chooseMatchingCategory } from "@/lib/asset-category-selection";
 
 const PAGE_SIZE = 50;
 const SERVER_PRIMARY_FILTER_KEYS = ["uHeight", "dimmSlots", "driveBays"];
@@ -95,6 +96,10 @@ export default function AssetListPage() {
   const [ramSpeedOptions, setRamSpeedOptions] = useState<string[]>([]);
   const [advancedFilterOpen, setAdvancedFilterOpen] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const categorySelectionVersion = useRef(0);
+  const countRequestVersion = useRef(0);
+  const skipNextCategoryAutoSelect = useRef(false);
+  const lastCountFilter = useRef("categoryCounts=true");
 
   const selectedCategory = useMemo(
     () => categories.find((category) => category.code === activeCategory),
@@ -250,8 +255,21 @@ export default function AssetListPage() {
     if (warehouseFilter !== "ALL") params.append("warehouseId", warehouseFilter);
     if (supplierFilter !== "ALL") params.append("supplierId", supplierFilter);
 
+    // Attribute filters belong to the currently selected category.
+    for (const definition of selectedDefinitions) {
+      const value = attributeFilters[definition.key];
+      if (!value || value === "none") continue;
+      const exact = (activeCategory === "MEMORY" && definition.key === "speed") || ["SELECT", "BOOLEAN", "NUMBER"].includes(definition.inputType);
+      params.append(`${exact ? "attr_" : "attrLike_"}${definition.key}`, value);
+    }
+    if (Array.from(params.keys()).some(key => key.startsWith("attr_") || key.startsWith("attrLike_"))) {
+      params.append("category", activeCategory);
+    }
+
     return params;
-  }, [searchQuery, ownerFilter, filterStatus, warehouseFilter, supplierFilter]);
+  }, [searchQuery, ownerFilter, filterStatus, warehouseFilter, supplierFilter, selectedDefinitions, attributeFilters, activeCategory]);
+
+  const categoryCountQuery = buildCategoryCountParams().toString();
 
   const fetchAssets = useCallback(async (targetPage: number) => {
     if (!activeCategory) {
@@ -282,16 +300,22 @@ export default function AssetListPage() {
     }
   }, [activeCategory, buildParams]);
 
-  const fetchCategoryCounts = useCallback(async () => {
+  const fetchCategoryCounts = useCallback(async (query: string, autoSelect: boolean, selectionVersion: number) => {
+    const requestVersion = ++countRequestVersion.current;
     try {
-      const res = await fetch(`/api/assets?${buildCategoryCountParams().toString()}`);
+      const res = await fetch(`/api/assets?${query}`);
       const json: CategoryCountsResponse = await res.json();
       if (!res.ok) throw new Error(getApiError(json, "Không thể tải số lượng danh mục"));
-      setCategoryCounts(json.data || {});
+      if (requestVersion !== countRequestVersion.current) return;
+      const counts = json.data || {};
+      setCategoryCounts(counts);
+      if (autoSelect && selectionVersion === categorySelectionVersion.current) {
+        setActiveCategory(current => chooseMatchingCategory(current, categories, counts));
+      }
     } catch {
-      setCategoryCounts({});
+      if (requestVersion === countRequestVersion.current) setCategoryCounts({});
     }
-  }, [buildCategoryCountParams]);
+  }, [categories]);
 
   useEffect(() => {
     const filterChanged = lastAssetFilterSignature.current !== assetFilterSignature;
@@ -310,15 +334,22 @@ export default function AssetListPage() {
   }, [assetFilterSignature, page, fetchAssets]);
 
   useEffect(() => {
+    if (!categories.length) return;
+    const changed = lastCountFilter.current !== categoryCountQuery;
+    lastCountFilter.current = categoryCountQuery;
+    const autoSelect = changed && !skipNextCategoryAutoSelect.current;
+    skipNextCategoryAutoSelect.current = false;
+    const selectionVersion = categorySelectionVersion.current;
+    ++countRequestVersion.current;
     const timer = setTimeout(() => {
-      fetchCategoryCounts();
+      fetchCategoryCounts(categoryCountQuery, autoSelect, selectionVersion);
     }, 350);
     return () => clearTimeout(timer);
-  }, [fetchCategoryCounts]);
+  }, [categoryCountQuery, categories.length, fetchCategoryCounts]);
 
   const refreshAll = () => {
     fetchAssets(page);
-    fetchCategoryCounts();
+    fetchCategoryCounts(categoryCountQuery, false, categorySelectionVersion.current);
     fetchWarehouses();
     fetchSuppliers();
     if (activeCategory === "MEMORY") {
@@ -327,6 +358,10 @@ export default function AssetListPage() {
   };
 
   const handleCategoryChange = (categoryCode: string) => {
+    categorySelectionVersion.current++;
+    if (selectedDefinitions.some(definition => attributeFilters[definition.key] && attributeFilters[definition.key] !== "none")) {
+      skipNextCategoryAutoSelect.current = true;
+    }
     setActiveCategory(categoryCode);
     setAttributeFilters({});
     setPage(1);

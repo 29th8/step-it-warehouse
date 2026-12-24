@@ -18,7 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { AssemblyConfigDialog } from "@/components/inventory/assembly-config-dialog";
-import { componentSlotType, getSlotNames } from "@/lib/server-slots";
+import { compareComponentSlots, componentSlotType, getSlotNames } from "@/lib/server-slots";
 import { ShelfLocationFields } from "@/components/warehouse/shelf-location-fields";
 import { ProcurementFields } from "@/components/inventory/procurement-fields";
 
@@ -127,6 +127,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [shelfPending, setShelfPending] = useState(false);
 
   const [productSearch, setProductSearch] = useState("");
   const [parentsList, setParentsList] = useState<{ id: string; serialNumber: string; product: Product }[]>([]);
@@ -225,6 +226,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
   };
 
   const handleOpenDetail = async () => {
+    setShelfPending(false);
     setIsDetailOpen(true);
     setIsEditMode(false);
     setIsLoading(true);
@@ -285,6 +287,10 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
 
   const handleSaveEdit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (shelfPending && (!formData.parentId || formData.parentId === "none")) {
+      toast.error("Vui lòng chọn ngăn trong kệ hoặc bỏ chọn kệ.");
+      return;
+    }
     if (formData.parentId !== "none" && requiredEditSlotType && !formData.installSlotName) {
       toast.error(`Vui lòng chọn ${requiredEditSlotType === "DIMM" ? "DIMM slot" : "Bay ổ cứng"} khi lắp linh kiện vào server.`);
       return;
@@ -592,7 +598,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                                         <span>{CAT_LABELS[cat] || cat}</span>
                                         <span className="ml-auto opacity-60">{grouped[cat].length}</span>
                                       </div>
-                                      {grouped[cat].map(comp => (
+                                      {grouped[cat].sort(compareComponentSlots).map(comp => (
                                         <div key={comp.id} className="text-sm bg-white border rounded-md p-2 flex justify-between items-center shadow-sm ml-1">
                                           <div>
                                             <p className="font-bold text-slate-700">{comp.product?.name}</p>
@@ -733,7 +739,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                             <Layers className="w-4 h-4 mr-2" /> Lắp ráp
                           </Button>
                         )}
-                        <Button onClick={() => setIsEditMode(true)} className="bg-blue-600 hover:bg-blue-700 text-white">
+                        <Button onClick={() => { setShelfPending(false); setIsEditMode(true); }} className="bg-blue-600 hover:bg-blue-700 text-white">
                           <Edit3 className="w-4 h-4 mr-2" /> Chỉnh sửa thông tin
                         </Button>
                       </div>
@@ -854,7 +860,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                         </label>
                         <Select
                           value={formData.warehouseId}
-                          onValueChange={(v) => setFormData({ ...formData, warehouseId: v, rackId: "none", rackUnit: "", shelfBinId: "" })}
+                          onValueChange={(v) => { setShelfPending(false); setFormData({ ...formData, warehouseId: v, rackId: "none", rackUnit: "", shelfBinId: "" }); }}
                           disabled={warehousesList.length === 0}
                         >
                           <SelectTrigger className="bg-white">
@@ -878,7 +884,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                             <label className="text-sm font-medium text-slate-700">Tủ Rack</label>
                             <Select
                               value={formData.rackId}
-                              onValueChange={(v) => setFormData({ ...formData, rackId: v, rackUnit: "", shelfBinId: v === "none" ? formData.shelfBinId : "" })}
+                              onValueChange={(v) => { setShelfPending(false); setFormData({ ...formData, rackId: v, rackUnit: "", shelfBinId: v === "none" ? formData.shelfBinId : "" }); }}
                             >
                               <SelectTrigger className="bg-white">
                                 <SelectValue placeholder="Chọn Tủ" />
@@ -915,7 +921,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
 
                         </div>
                       )}
-                      {formData.warehouseId && <ShelfLocationFields key={formData.warehouseId} warehouseId={formData.warehouseId} value={formData.shelfBinId} disabled={formData.parentId !== "none" && !!formData.parentId} onChange={value => setFormData({ ...formData, shelfBinId: value, ...(value ? { rackId: "none", rackUnit: "" } : {}) })} />}
+                      {formData.warehouseId && <ShelfLocationFields key={`${formData.warehouseId}:${formData.rackId}`} warehouseId={formData.warehouseId} value={formData.shelfBinId} onPendingChange={setShelfPending} disabled={formData.parentId !== "none" && !!formData.parentId} onChange={value => setFormData({ ...formData, shelfBinId: value, ...(value ? { rackId: "none", rackUnit: "" } : {}) })} />}
                     </div>
 
                     <ProcurementFields value={formData} onChange={value => setFormData({ ...formData, ...value })} />
