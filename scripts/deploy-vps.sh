@@ -38,6 +38,14 @@ if ! flock -n 9; then
 fi
 
 COMPOSE=(docker compose --project-directory "$PROJECT_DIR" -f "$PROJECT_DIR/docker-compose.yml")
+if [[ -f "$PROJECT_DIR/docker-compose.override.yml" ]]; then
+  COMPOSE+=(-f "$PROJECT_DIR/docker-compose.override.yml")
+fi
+if ! APP_IMAGE="$DEPLOY_IMAGE" "${COMPOSE[@]}" config --format json |
+  jq -e --arg image "$DEPLOY_IMAGE" '.services["warehouse-app"].image == $image' >/dev/null; then
+  echo "Compose does not select the requested application image." >&2
+  exit 2
+fi
 
 container_health() {
   docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \

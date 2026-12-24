@@ -1,0 +1,13 @@
+[Unit]
+Description=Pull approved warehouse release
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=step
+WorkingDirectory=/opt/apps/warehouse-system
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStart=/bin/bash /usr/local/lib/warehouse/pull-release.sh
+TimeoutStartSec=30min
+NoNewPrivileges=yes

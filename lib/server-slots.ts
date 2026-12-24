@@ -1,5 +1,15 @@
 export type SlotType = "DIMM" | "DRIVE_BAY";
 
+const slotCollator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
+
+export function compareComponentSlots(a: { installSlotName?: string | null; serialNumber?: string | null }, b: { installSlotName?: string | null; serialNumber?: string | null }) {
+  const aSlot = a.installSlotName?.trim() || "";
+  const bSlot = b.installSlotName?.trim() || "";
+  if (!aSlot && bSlot) return 1;
+  if (aSlot && !bSlot) return -1;
+  return slotCollator.compare(aSlot, bSlot) || slotCollator.compare(a.serialNumber || "", b.serialNumber || "");
+}
+
 type ProductLike = {
   category?: string;
   productCategory?: { code?: string | null } | null;

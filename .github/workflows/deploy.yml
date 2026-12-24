@@ -1,4 +1,4 @@
-name: CI and deploy production
+name: Warehouse pull release
 
 on:
   pull_request:
@@ -60,8 +60,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    outputs:
-      image: ${{ steps.image.outputs.name }}:sha-${{ github.sha }}
 
     steps:
       - name: Check out source
@@ -115,140 +113,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  deploy:
-    name: Deploy to VPS
+  release:
+    name: Approve production pull
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [build, migration-check]
     runs-on: ubuntu-latest
     environment: production
-    permissions:
-      contents: read
-      packages: read
-
+    permissions: {}
     steps:
-      - name: Validate deployment secrets
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-          VPS_APP_PATH: ${{ secrets.VPS_APP_PATH }}
-        shell: bash
-        run: |
-          : "${VPS_HOST:?Missing VPS_HOST}"
-          : "${VPS_PORT:?Missing VPS_PORT}"
-          : "${VPS_USER:?Missing VPS_USER}"
-          : "${VPS_SSH_KEY:?Missing VPS_SSH_KEY}"
-          : "${VPS_KNOWN_HOSTS:?Missing VPS_KNOWN_HOSTS}"
-          : "${VPS_APP_PATH:?Missing VPS_APP_PATH}"
-
-      - name: Configure SSH
-        env:
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-        shell: bash
-        run: |
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/id_ed25519"
-          chmod 600 "$HOME/.ssh/id_ed25519"
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/known_hosts"
-
-      - name: Reclaim VPS Docker space before pulling image
-        env:
-          VPS_APP_PATH: ${{ secrets.VPS_APP_PATH }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-        shell: bash
-        run: |
-          ssh -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -s -- "$VPS_APP_PATH" <<'REMOTE_SCRIPT'
-          set -euo pipefail
-
-          APP_PATH=$1
-          IMAGE_REPOSITORY=ghcr.io/29th8/step-it-warehouse
-          CURRENT_IMAGE=$(cat "$APP_PATH/.deploy/current-image" 2>/dev/null || true)
-          PREVIOUS_IMAGE=$(cat "$APP_PATH/.deploy/previous-image" 2>/dev/null || true)
-          RUNNING_IMAGE=$(docker inspect --format '{{.Config.Image}}' warehouse-app 2>/dev/null || true)
-
-          echo "Cleaning old Docker build cache before deployment ..."
-          docker builder prune --force --filter until=168h >/dev/null
-
-          available_kb=$(df -Pk "$APP_PATH" | awk 'NR == 2 { print $4 }')
-          if [ "${available_kb:-0}" -lt 6291456 ]; then
-            echo "Disk space is low; removing all unused Docker build cache ..."
-            docker builder prune --all --force >/dev/null
-          fi
-
-          while IFS= read -r image; do
-            [ -n "$image" ] || continue
-            if [ "$image" != "$CURRENT_IMAGE" ] && [ "$image" != "$PREVIOUS_IMAGE" ] && [ "$image" != "$RUNNING_IMAGE" ]; then
-              docker image rm "$image" >/dev/null 2>&1 || true
-            fi
-          done < <(docker image ls "$IMAGE_REPOSITORY" --format '{{.Repository}}:{{.Tag}}')
-
-          docker image prune --force >/dev/null
-          available_kb=$(df -Pk "$APP_PATH" | awk 'NR == 2 { print $4 }')
-          if [ "${available_kb:-0}" -lt 4194304 ]; then
-            echo "Not enough VPS disk space to continue deployment: ${available_kb} KB available." >&2
-            exit 20
-          fi
-          echo "VPS Docker cleanup completed: ${available_kb} KB available."
-          REMOTE_SCRIPT
-
-      - name: Authorize VPS to pull the private image
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_USER: ${{ github.actor }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-        shell: bash
-        run: |
-          printf '%s' "$GHCR_TOKEN" | ssh -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
-            "docker login ghcr.io --username '$GHCR_USER' --password-stdin"
-
-      - name: Pull deployment files and deploy exact commit image
-        env:
-          DEPLOY_IMAGE: ${{ needs.build.outputs.image }}
-          VPS_APP_PATH: ${{ secrets.VPS_APP_PATH }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-        shell: bash
-        run: |
-          ssh -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -s -- \
-            "$VPS_APP_PATH" "$GITHUB_SHA" "$DEPLOY_IMAGE" <<'REMOTE_SCRIPT'
-          set -euo pipefail
-
-          APP_PATH=$1
-          EXPECTED_COMMIT=$2
-          DEPLOY_IMAGE=$3
-
-          cd "$APP_PATH"
-
-          if ! git diff --quiet || ! git diff --cached --quiet; then
-            echo "VPS has tracked changes. Deployment stopped to avoid overwriting them." >&2
-            exit 10
-          fi
-
-          git fetch origin main
-          git checkout --detach "$EXPECTED_COMMIT"
-
-          if [ "$(git rev-parse HEAD)" != "$EXPECTED_COMMIT" ]; then
-            echo "VPS commit does not match the image commit." >&2
-            exit 11
-          fi
-
-          bash scripts/deploy-vps.sh "$DEPLOY_IMAGE"
-          REMOTE_SCRIPT
-
-      - name: Log out from GHCR on VPS
-        if: always()
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-        shell: bash
-        run: ssh -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" docker logout ghcr.io || true
+      - run: echo "Ready for VPS pull at $GITHUB_SHA. Check the VPS journal for rollout status."
