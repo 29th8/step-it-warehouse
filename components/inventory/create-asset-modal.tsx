@@ -101,11 +101,10 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
 
   // States danh mục
   const [categoriesList, setCategoriesList] = useState<CategoryItem[]>([]);
-  const [typesList, setTypesList] = useState<string[]>([]);
   const [productsList, setProductsList] = useState<ProductItem[]>([]);
   const [warehousesList, setWarehousesList] = useState<BasicItem[]>([]);
   const [racksList, setRacksList] = useState<BasicItem[]>([]);
-  const [parentsList, setParentsList] = useState<{ id: string; serialNumber: string; product: ProductItem }[]>([]);
+  const [parentsList, setParentsList] = useState<{ id: string; serialNumber: string; product: ProductItem; warehouse?: { name: string } | null; rack?: { name: string } | null; rackUnit?: number | null; shelfBin?: { name: string; shelf: { name: string } } | null }[]>([]);
   const [parentSearch, setParentSearch] = useState("");
   const [occupiedSlots, setOccupiedSlots] = useState<Set<string>>(new Set());
   const [aiChecking, setAiChecking] = useState(false);
@@ -113,7 +112,6 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
 
   // States bộ lọc tầng
   const [selCategory, setSelCategory] = useState<string>(copyFrom?.product.category || "");
-  const [selType, setSelType] = useState<string>("");
 
   // Dynamic States for Filters
   const [selGeneration, setSelGeneration] = useState<string>("");
@@ -198,24 +196,11 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2. Tải Types khi Category thay đổi
-  const onCategoryChange = async (category: string) => {
+  const onCategoryChange = (category: string) => {
     setSelCategory(category);
-    setSelType("");
     setSelGeneration(""); setSelCapacity(""); setSelAttrType(""); setSelInterface(""); setSelSeries(""); setSearchQuery("");
     setFormData({ ...formData, productId: "" });
-    setTypesList([]); setProductsList([]);
-    if (!category) return;
-
-    try {
-      const res = await fetch(`/api/products/taxonomy?field=type&category=${category}`);
-      setTypesList(await safeJson(res));
-    } catch (e) { console.error(e); }
-  };
-
-  const onTypeChange = (type: string) => {
-    setSelType(type === "none" ? "" : type);
-    setFormData({ ...formData, productId: "" });
+    setProductsList([]);
   };
 
   React.useEffect(() => {
@@ -227,7 +212,6 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
         const params = new URLSearchParams();
         params.append("category", selCategory);
 
-        if (selType && selType !== "none") params.append("type", selType);
         if (selCategory === "MEMORY" && selGeneration && selGeneration !== "none") params.append("generation", selGeneration);
         if (selCategory === "MEMORY" && selCapacity && selCapacity !== "none") params.append("capacity", selCapacity);
 
@@ -256,7 +240,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [selCategory, selType, selGeneration, selCapacity, selAttrType, selInterface, selSeries, searchQuery]);
+  }, [selCategory, selGeneration, selCapacity, selAttrType, selInterface, selSeries, searchQuery]);
 
   React.useEffect(() => {
     if (!formData.parentId || !requiredSlotType) {
@@ -337,9 +321,9 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
     if (open) {
       setShelfPending(false);
       setFormData(initialForm);
-      setSelCategory(""); setSelType("");
+      setSelCategory("");
       setSelGeneration(""); setSelCapacity(""); setSelAttrType(""); setSelInterface(""); setSelSeries(""); setSearchQuery("");
-      setTypesList([]); setProductsList([]);
+      setProductsList([]);
       setParentSearch("");
       fetchCascadingData();
     }
@@ -351,7 +335,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
       toast.error("Vui lòng chọn ngăn trong kệ hoặc bỏ chọn kệ.");
       return;
     }
-    if (!formData.serialNumber || !formData.productId || !formData.warehouseId) {
+    if (!formData.serialNumber || !formData.productId || (!formData.parentId && !formData.warehouseId)) {
       toast.error("Vui lòng điền đầy đủ Mã SN, Sản phẩm và Kho hàng!");
       return;
     }
@@ -362,7 +346,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
 
     setIsSaving(true);
     try {
-      const payload = { ...formData, uHeight: undefined };
+      const payload = { ...formData, ...(formData.parentId ? { warehouseId: "", rackId: "", shelfBinId: "" } : {}), uHeight: undefined };
       const res = await fetch("/api/assets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -412,7 +396,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
             <div className="bg-slate-50 border p-4 rounded-lg space-y-4">
               <p className="text-sm font-bold text-slate-700">1. Chọn Sản phẩm <span className="text-red-500">*</span></p>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-500 uppercase">Danh mục</label>
                   <Select value={selCategory} onValueChange={onCategoryChange}>
@@ -427,16 +411,6 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
                   </Select>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-500 uppercase">Phân loại phụ (Type)</label>
-                  <Select value={selType} onValueChange={onTypeChange} disabled={!selCategory || typesList.length === 0}>
-                    <SelectTrigger className="bg-white"><SelectValue placeholder="Đang lọc..." /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">-- Hủy lọc --</SelectItem>
-                      {typesList.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
               </div>
 
               {/* DYNAMIC FILTERS */}
@@ -651,7 +625,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
                     parentId: v === "none" ? "" : v,
                     installSlotType: "",
                     installSlotName: "",
-                    status: v && v !== "none" ? "INSTALLED" : formData.status,
+                    status: v && v !== "none" ? "INSTALLED" : formData.status === "INSTALLED" ? "IN_STOCK" : formData.status,
                   })}
                 >
                   <SelectTrigger className="bg-white">
@@ -751,6 +725,14 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
             )}
 
             <div className="space-y-4 border p-4 rounded-lg bg-slate-50/50">
+              {formData.parentId ? (
+                <div className="space-y-1 text-sm text-slate-700" role="status">
+                  <p className="font-medium">Vị trí theo thiết bị cha</p>
+                  <p>{selectedParent?.warehouse?.name || "Kho của thiết bị cha"}</p>
+                  {selectedParent?.rack && <p>{selectedParent.rack.name}{selectedParent.rackUnit ? ` - U${selectedParent.rackUnit}` : ""}</p>}
+                  {selectedParent?.shelfBin && <p>{selectedParent.shelfBin.shelf.name} / {selectedParent.shelfBin.name}</p>}
+                </div>
+              ) : <>
               <div className="space-y-2">
                 <label className="text-sm font-medium text-slate-700">Kho hàng (Warehouse) *</label>
                 <Select required value={formData.warehouseId} onValueChange={(v) => { setShelfPending(false); setFormData({ ...formData, warehouseId: v, rackId: "", rackUnit: "", shelfBinId: "" }); }}>
@@ -774,6 +756,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
               {copyFrom?.rackId && copyFrom.rackUnit && selectedProductIsMain && formData.rackId === copyFrom.rackId && formData.rackUnit === String(copyFrom.rackUnit) && (
                 <p className="text-sm text-amber-700" role="status">Vị trí U đang thuộc thiết bị mẫu. Hãy chọn vị trí khác trước khi lưu.</p>
               )}
+              </>}
             </div>
 
             <ProcurementFields value={formData} onChange={value => setFormData({ ...formData, ...value })} />

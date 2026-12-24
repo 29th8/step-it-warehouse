@@ -42,6 +42,7 @@ type ServerSpecAiButtonProps = {
   setFormData: (formData: ProductFormData) => void;
   attributeDefinitions: ProductAttributeDefinition[];
   disabled?: boolean;
+  hideType?: boolean;
 };
 
 const STATIC_LABELS: Record<string, string> = {
@@ -60,10 +61,12 @@ function formatValue(value: string | number | boolean) {
 function readSuggestedIds(
   suggestions: ServerSpecSuggestion,
   attributeDefinitions: ProductAttributeDefinition[],
+  hideType: boolean,
 ) {
   const ids: string[] = [];
 
   for (const key of ["name", "modelNumber", "vendor", "type", "description"] as const) {
+    if (hideType && key === "type") continue;
     const value = suggestions[key];
     if (value !== undefined && value !== null && String(value).trim() !== "") ids.push(key);
   }
@@ -83,6 +86,7 @@ export function ServerSpecAiButton({
   setFormData,
   attributeDefinitions,
   disabled,
+  hideType = false,
 }: ServerSpecAiButtonProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isReviewOpen, setIsReviewOpen] = useState(false);
@@ -98,6 +102,7 @@ export function ServerSpecAiButton({
     const suggestions = response.suggestions;
 
     for (const key of ["name", "modelNumber", "vendor", "type", "description"] as const) {
+      if (hideType && key === "type") continue;
       const value = suggestions[key];
       if (value === undefined || value === null || String(value).trim() === "") continue;
       items.push({
@@ -126,7 +131,7 @@ export function ServerSpecAiButton({
     }
 
     return items;
-  }, [attributeDefinitions, response]);
+  }, [attributeDefinitions, response, hideType]);
 
   if (!hasCategory) return null;
 
@@ -154,7 +159,7 @@ export function ServerSpecAiButton({
       if (!res.ok) throw new Error(data.error || "Không lấy được gợi ý từ Hermes");
 
       setResponse(data);
-      setSelectedIds(new Set(readSuggestedIds(data.suggestions || {}, attributeDefinitions)));
+      setSelectedIds(new Set(readSuggestedIds(data.suggestions || {}, attributeDefinitions, hideType)));
       setIsReviewOpen(true);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Lỗi gọi Hermes Agent");
