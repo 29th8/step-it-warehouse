@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, Package, Server,
   ChevronLeft, ChevronRight, History,
-  MapPin, Users, ClipboardList,
+  MapPin, Users, ClipboardList, Wrench,
 } from "lucide-react";
 
 export function Sidebar() {
@@ -42,6 +42,7 @@ export function Sidebar() {
           { label: "Dashboard", href: "/", icon: LayoutDashboard },
           { label: "Sản phẩm", href: "/products", icon: Package },
           { label: "Thiết bị", href: "/assets", icon: Server },
+          { label: "Lắp ráp", href: "/assembly", icon: Wrench },
           { label: "Kho & tủ rack", href: "/warehouses", icon: MapPin },
           // { label: "Hợp đồng", href: "/rentals", icon: FileText }, // Ẩn - không dùng tính năng cho thuê
           { label: "Bàn giao", href: "/handovers", icon: ClipboardList },

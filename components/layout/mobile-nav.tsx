@@ -14,6 +14,7 @@ import {
   Package,
   Server,
   Users,
+  Wrench,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ const primaryItems = [
 ];
 
 const secondaryItems = [
+  { label: "Lắp ráp", href: "/assembly", icon: Wrench },
   { label: "Bàn giao", href: "/handovers", icon: ClipboardList },
   { label: "Lịch sử", href: "/history", icon: History },
 ];

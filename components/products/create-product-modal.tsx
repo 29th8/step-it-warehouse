@@ -147,8 +147,7 @@ export function CreateProductModal({ onRefresh, categories, attributeDefinitions
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
+            <div className="space-y-2">
                 <label className="text-sm font-medium text-slate-700">Vendor / Hãng Sản Xuất *</label>
                 <Input
                   required
@@ -157,18 +156,6 @@ export function CreateProductModal({ onRefresh, categories, attributeDefinitions
                   onChange={(e) => setFormData({ ...formData, vendor: e.target.value })}
                   className="bg-white"
                 />
-              </div>
-              {!["MEMORY", "STORAGE", "CPU"].includes(formData.category) && (
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-slate-700">Phân loại phụ (Type)</label>
-                  <Input
-                    placeholder="VD: L3 Switch, Fiber..."
-                    value={formData.type}
-                    onChange={(e) => setFormData({ ...formData, type: e.target.value })}
-                    className="bg-white"
-                  />
-                </div>
-              )}
             </div>
 
             <ProductAttributeFields
@@ -182,6 +169,7 @@ export function CreateProductModal({ onRefresh, categories, attributeDefinitions
               setFormData={setFormData}
               attributeDefinitions={selectedDefinitions}
               disabled={isSaving}
+              hideType
             />
 
             <div className="space-y-2">

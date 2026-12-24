@@ -55,6 +55,13 @@ test("shelf locations: CRUD, asset movement, assembly and restore", { skip: proc
     assert.equal((await request("/api/assets", "POST", { serialNumber: `BADRACK${suffix}`, productId: product.id, warehouseId: warehouse.id, shelfBinId: binId, rackId: rack.id })).status, 400);
     const parent = await request("/api/assets", "POST", { serialNumber: `SERVER${suffix}`, productId: product.id, warehouseId: warehouse.id, shelfBinId: binId });
     assert.equal(parent.status, 201, JSON.stringify(parent.data));
+    const createdChild = await request("/api/assets", "POST", { serialNumber: `DIRECTFAN${suffix}`, productId: componentProduct.id, parentId: parent.data.id });
+    assert.equal(createdChild.status, 201, JSON.stringify(createdChild.data));
+    const directChild = await db.asset.findUnique({ where: { id: createdChild.data.id } });
+    assert.equal(directChild.warehouseId, warehouse.id);
+    assert.equal(directChild.shelfBinId, binId);
+    assert.equal(directChild.rackId, null);
+    assert.equal(directChild.status, "INSTALLED");
     const detail = await request(`/api/assets/${parent.data.id}`);
     assert.equal(detail.status, 200);
     assert.equal(detail.data.shelfBinId, binId);
