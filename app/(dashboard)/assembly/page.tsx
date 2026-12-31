@@ -21,9 +21,10 @@ import {
   getCpuSeries
 } from "@/lib/product-options";
 import type { ProductCategoryOption } from "@/components/products/product-category-manager";
+import { componentSlotType, getSlotNames, isServerProduct, type SlotType } from "@/lib/server-slots";
 
 // TYPESCRIPT INTERFACES
-interface Product { id: string; name: string; category: string; categoryName?: string; productCategory?: ProductCategoryOption; }
+interface Product { id: string; name: string; category: string; categoryName?: string; attributes?: Record<string, unknown> | null; productCategory?: ProductCategoryOption; }
 interface Warehouse { id: string; name: string; }
 interface Asset {
   id: string;
@@ -33,6 +34,8 @@ interface Asset {
   owner?: string;
   parentId?: string | null;
   parent?: Asset;
+  installSlotType?: string | null;
+  installSlotName?: string | null;
 }
 interface GroupedComponents {
   [parentId: string]: {
@@ -103,6 +106,7 @@ export default function AssemblyPage() {
   const [selectedParent, setSelectedParent] = useState<Asset | null>(null);
   const [availableComponents, setAvailableComponents] = useState<Asset[]>([]);
   const [componentsToAttach, setComponentsToAttach] = useState<string[]>([]);
+  const [slotAssignments, setSlotAssignments] = useState<Record<string, { slotType: SlotType; slotName: string }>>({});
   const [isModalLoading, setIsModalLoading] = useState(false);
 
   // State cho Xác nhận Tháo rời
@@ -218,6 +222,7 @@ export default function AssemblyPage() {
       .map(asset => asset.id);
     setSelectedParent(parent);
     setComponentsToAttach(currentComponentIds);
+    setSlotAssignments({});
     resetFilters();
     setIsAssembleModalOpen(true);
   };
@@ -292,15 +297,38 @@ export default function AssemblyPage() {
     const currentComponentIds = allAssets
       .filter(asset => asset.parentId === selectedParent.id)
       .map(asset => asset.id);
-    const availableComponentIds = availableComponents.map(asset => asset.id);
-    const attachIds = componentsToAttach.filter(id => availableComponentIds.includes(id) && !currentComponentIds.includes(id));
+    const attachIds = componentsToAttach.filter(id => allAssets.some(asset => asset.id === id && !asset.parentId && asset.product.productCategory?.isMain === false) && !currentComponentIds.includes(id));
     const detachIds = currentComponentIds.filter(id => !componentsToAttach.includes(id));
 
     if (attachIds.length === 0 && detachIds.length === 0) {
       return toast.warning("Cấu hình chưa có thay đổi");
     }
 
+    for (const id of attachIds) {
+      const component = allAssets.find(asset => asset.id === id);
+      if (!component) continue;
+      const slotType = componentSlotType(component);
+      if (!slotType) continue;
+      if (!isServerProduct(selectedParent.product)) return toast.error("RAM và ổ cứng chỉ được lắp vào Server.");
+      const slots = getSlotNames(selectedParent.product, slotType);
+      if (slots.length === 0) return toast.error("Server chưa khai báo số DIMM/Bay. Hãy cập nhật thông tin sản phẩm trước khi lắp.");
+      const assignment = slotAssignments[id];
+      if (!assignment || assignment.slotType !== slotType || !slots.includes(assignment.slotName)) return toast.error(`Vui lòng chọn ${slotType === "DIMM" ? "DIMM" : "Bay"} cho ${component.serialNumber}.`);
+    }
+    const usedSlots = new Set<string>();
+    for (const asset of allAssets.filter(item => item.parentId === selectedParent.id && !detachIds.includes(item.id))) {
+      if (asset.installSlotType && asset.installSlotName) usedSlots.add(`${asset.installSlotType}:${asset.installSlotName}`);
+    }
+    for (const id of attachIds) {
+      const assignment = slotAssignments[id];
+      if (!assignment) continue;
+      const key = `${assignment.slotType}:${assignment.slotName}`;
+      if (usedSlots.has(key)) return toast.error(`${assignment.slotName} đã được sử dụng.`);
+      usedSlots.add(key);
+    }
+
     setIsSubmitting(true);
+    let detached = false;
     try {
       if (detachIds.length > 0) {
         const detachRes = await fetch("/api/assembly", {
@@ -308,12 +336,13 @@ export default function AssemblyPage() {
           body: JSON.stringify({ type: 'DETACH_BULK', componentIds: detachIds }),
         });
         if (!detachRes.ok) throw new Error((await detachRes.json()).error);
+        detached = true;
       }
 
       if (attachIds.length > 0) {
         const attachRes = await fetch("/api/assembly", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: 'ATTACH_BULK', parentId: selectedParent.id, componentIds: attachIds }),
+          body: JSON.stringify({ type: 'ATTACH_BULK', parentId: selectedParent.id, componentIds: attachIds, slotAssignments: attachIds.filter(id => slotAssignments[id]).map(id => ({ componentId: id, ...slotAssignments[id] })) }),
         });
         if (!attachRes.ok) throw new Error((await attachRes.json()).error);
       }
@@ -321,7 +350,11 @@ export default function AssemblyPage() {
       toast.success(`Đã cập nhật cấu hình: lắp thêm ${attachIds.length}, tháo ${detachIds.length}.`);
       setIsAssembleModalOpen(false);
       fetchData();
-    } catch (error: any) { toast.error(error.message); }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Không thể cập nhật cấu hình.";
+      toast.error(detached ? `Đã tháo linh kiện nhưng chưa lắp xong. ${message}` : message);
+      if (detached) { setIsAssembleModalOpen(false); fetchData(); }
+    }
     finally { setIsSubmitting(false); }
   };
 
@@ -396,8 +429,8 @@ export default function AssemblyPage() {
   );
 
   const selectedAvailableComponents = useMemo(
-    () => availableComponents.filter(asset => componentsToAttach.includes(asset.id)),
-    [availableComponents, componentsToAttach]
+    () => allAssets.filter(asset => !asset.parentId && asset.product.productCategory?.isMain === false && componentsToAttach.includes(asset.id)),
+    [allAssets, componentsToAttach]
   );
 
   const selectedModalComponents = useMemo(() => {
@@ -407,7 +440,7 @@ export default function AssemblyPage() {
     return Array.from(byId.values());
   }, [selectedParentCurrentComponents, selectedAvailableComponents]);
 
-  const attachCount = componentsToAttach.filter(id => availableComponentIds.includes(id) && !currentComponentIds.includes(id)).length;
+  const attachCount = selectedAvailableComponents.length;
   const detachCount = currentComponentIds.filter(id => !componentsToAttach.includes(id)).length;
   const hasAssemblyChanges = attachCount > 0 || detachCount > 0;
   const allVisibleAvailableSelected = availableComponentIds.length > 0 && availableComponentIds.every(id => componentsToAttach.includes(id));
@@ -859,6 +892,28 @@ export default function AssemblyPage() {
                                 </Badge>
                               </div>
                               <p className="font-mono text-xs text-slate-500">{asset.serialNumber}</p>
+                              {componentSlotType(asset) && currentComponentIds.includes(asset.id) && (
+                                <p className="mt-1 text-xs text-slate-500">{asset.installSlotName || "Chưa xác định vị trí DIMM/Bay"}</p>
+                              )}
+                              {componentSlotType(asset) && !currentComponentIds.includes(asset.id) && componentsToAttach.includes(asset.id) && (() => {
+                                const slotType = componentSlotType(asset)!;
+                                const slots = getSlotNames(selectedParent?.product, slotType);
+                                return (
+                                  <div className="mt-2 space-y-1">
+                                    <Select value={slotAssignments[asset.id]?.slotName || ""} onValueChange={slotName => setSlotAssignments(prev => ({ ...prev, [asset.id]: { slotType, slotName } }))} disabled={slots.length === 0 || !isServerProduct(selectedParent?.product)}>
+                                      <SelectTrigger aria-label={`${slotType === "DIMM" ? "DIMM" : "Bay"} của ${asset.serialNumber}`} className="h-9 w-full bg-white"><SelectValue placeholder={slotType === "DIMM" ? "Chọn DIMM" : "Chọn Bay"} /></SelectTrigger>
+                                      <SelectContent>
+                                        {slots.map(slotName => {
+                                          const occupied = selectedParentCurrentComponents.some(item => componentsToAttach.includes(item.id) && item.installSlotType === slotType && item.installSlotName === slotName)
+                                            || selectedAvailableComponents.some(item => item.id !== asset.id && slotAssignments[item.id]?.slotType === slotType && slotAssignments[item.id]?.slotName === slotName);
+                                          return <SelectItem key={slotName} value={slotName} disabled={occupied}>{slotName}{occupied ? " (đã dùng)" : ""}</SelectItem>;
+                                        })}
+                                      </SelectContent>
+                                    </Select>
+                                    {!isServerProduct(selectedParent?.product) ? <p className="text-xs text-amber-700">RAM và ổ cứng hiện chỉ hỗ trợ lắp vào Server.</p> : slots.length === 0 ? <p className="text-xs text-amber-700">Hãy khai báo số DIMM/Bay trong thông tin sản phẩm Server.</p> : null}
+                                  </div>
+                                );
+                              })()}
                             </div>
                             <Button type="button" variant="ghost" size="sm" onClick={() => setComponentsToAttach(prev => prev.filter(id => id !== asset.id))} className="text-red-600 hover:text-red-700 hover:bg-red-100 h-8 px-3">Bỏ</Button>
                           </div>
