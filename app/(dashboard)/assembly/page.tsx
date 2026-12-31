@@ -348,10 +348,14 @@ export default function AssemblyPage() {
   // LỌC VÀ NHÓM DỮ LIỆU
   // =============================================
   const [parentSearch, setParentSearch] = useState("");
+  const [parentCategory, setParentCategory] = useState("ALL");
+  const [moveCategory, setMoveCategory] = useState("ALL");
+  const [moveSearch, setMoveSearch] = useState("");
   const [configSearch, setConfigSearch] = useState("");
 
+  const allParentAssets = useMemo(() => allAssets.filter(a => a.product.productCategory?.isMain === true && !a.parentId), [allAssets]);
   const parentAssets = useMemo(() => {
-    const servers = allAssets.filter(a => a.product.productCategory?.isMain === true);
+    const servers = allParentAssets.filter(a => parentCategory === "ALL" || (a.product.productCategory?.code || a.product.category) === parentCategory);
     if (!parentSearch.trim()) return servers;
     const q = parentSearch.toLowerCase();
     return servers.filter(a =>
@@ -359,7 +363,7 @@ export default function AssemblyPage() {
       a.product.name.toLowerCase().includes(q) ||
       (a.owner?.toLowerCase().includes(q) ?? false)
     );
-  }, [allAssets, parentSearch]);
+  }, [allParentAssets, parentCategory, parentSearch]);
 
   const groupedAttachedComponents: GroupedComponents = useMemo(() => {
     return allAssets.reduce((acc: GroupedComponents, asset: Asset) => {
@@ -427,6 +431,13 @@ export default function AssemblyPage() {
             <h2 className="font-bold text-lg flex items-center gap-2"><Server className="text-slate-500" /> Thiết bị lắp ráp</h2>
             <span className="text-xs text-slate-400">{parentAssets.length} thiết bị</span>
           </div>
+          <Select value={parentCategory} onValueChange={setParentCategory}>
+            <SelectTrigger aria-label="Danh mục thiết bị lắp ráp" className="w-full bg-white"><SelectValue /></SelectTrigger>
+            <SelectContent className="bg-white">
+              <SelectItem value="ALL">Tất cả danh mục thiết bị</SelectItem>
+              {categories.filter(category => category.isMain).map(category => <SelectItem key={category.id} value={category.code}>{category.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <Input
@@ -891,12 +902,22 @@ export default function AssemblyPage() {
             {/* Chọn thiết bị đích */}
             <div className="space-y-2">
               <label className="text-sm font-semibold text-slate-700">Chọn thiết bị đích:</label>
+              <Select value={moveCategory} onValueChange={value => { setMoveCategory(value); setMoveTargetId(""); }}>
+                <SelectTrigger aria-label="Danh mục thiết bị đích" className="w-full bg-white"><SelectValue /></SelectTrigger>
+                <SelectContent className="bg-white">
+                  <SelectItem value="ALL">Tất cả danh mục thiết bị</SelectItem>
+                  {categories.filter(category => category.isMain).map(category => <SelectItem key={category.id} value={category.code}>{category.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Input aria-label="Tìm thiết bị đích" placeholder="Tìm theo serial hoặc tên..." value={moveSearch} onChange={event => setMoveSearch(event.target.value)} className="bg-white" />
               <Select value={moveTargetId} onValueChange={setMoveTargetId}>
                 <SelectTrigger className="w-full bg-white">
                   <SelectValue placeholder="Chọn thiết bị cha..." />
                 </SelectTrigger>
                 <SelectContent className="bg-white max-h-60">
-                  {parentAssets
+                  {allParentAssets
+                    .filter(a => moveCategory === "ALL" || (a.product.productCategory?.code || a.product.category) === moveCategory)
+                    .filter(a => !moveSearch.trim() || a.serialNumber.toLowerCase().includes(moveSearch.trim().toLowerCase()) || a.product.name.toLowerCase().includes(moveSearch.trim().toLowerCase()))
                     .filter(a => moveComponents.every(c => c.parentId !== a.id))
                     .map(a => (
                       <SelectItem key={a.id} value={a.id}>

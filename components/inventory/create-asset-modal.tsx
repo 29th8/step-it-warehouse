@@ -22,7 +22,7 @@ import { ProcurementFields } from "@/components/inventory/procurement-fields";
 
 // Định nghĩa Interfaces
 interface BasicItem { id: string; name: string; warehouseId?: string; type?: string; }
-interface CategoryItem { id: string; code: string; name: string; }
+interface CategoryItem { id: string; code: string; name: string; isMain: boolean; }
 interface ProductItem {
   id: string;
   name: string;
@@ -106,6 +106,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
   const [racksList, setRacksList] = useState<BasicItem[]>([]);
   const [parentsList, setParentsList] = useState<{ id: string; serialNumber: string; product: ProductItem; warehouse?: { name: string } | null; rack?: { name: string } | null; rackUnit?: number | null; shelfBin?: { name: string; shelf: { name: string } } | null }[]>([]);
   const [parentSearch, setParentSearch] = useState("");
+  const [parentCategory, setParentCategory] = useState("");
   const [occupiedSlots, setOccupiedSlots] = useState<Set<string>>(new Set());
   const [aiChecking, setAiChecking] = useState(false);
   const [aiResult, setAiResult] = useState<AiAssemblyResult | null>(null);
@@ -179,7 +180,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
         fetch("/api/product-categories"),
         fetch("/api/warehouses"),
         fetch("/api/racks"),
-        fetch("/api/assets?tabFilter=main&pageSize=100&page=1")
+        fetch("/api/assets?tabFilter=main&status=AVAILABLE_STOCK")
       ]);
       setCategoriesList(await safeJson(catRes));
       setWarehousesList(await safeJson(wareRes));
@@ -325,6 +326,7 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
       setSelGeneration(""); setSelCapacity(""); setSelAttrType(""); setSelInterface(""); setSelSeries(""); setSearchQuery("");
       setProductsList([]);
       setParentSearch("");
+      setParentCategory("");
       fetchCascadingData();
     }
   };
@@ -610,16 +612,28 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
             {selectedProductIsComponent && (
               <div className="space-y-2">
                 <label className="text-sm font-medium text-slate-700 flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-blue-500" /> Thiết bị cha <span className="text-xs text-slate-400 font-normal">(lắp ngay vào server)</span>
+                  <Layers className="w-3.5 h-3.5 text-blue-500" /> Thiết bị cha <span className="text-xs text-slate-400 font-normal">(tùy chọn)</span>
                 </label>
+                <Select value={parentCategory} onValueChange={value => {
+                  setParentCategory(value);
+                  setParentSearch("");
+                  setFormData(current => ({ ...current, parentId: "", installSlotType: "", installSlotName: "", status: current.parentId && current.status === "INSTALLED" ? "IN_STOCK" : current.status }));
+                }}>
+                  <SelectTrigger aria-label="Danh mục thiết bị cha" className="bg-white"><SelectValue placeholder="Chọn danh mục thiết bị cha" /></SelectTrigger>
+                  <SelectContent className="bg-white max-h-52">
+                    {categoriesList.filter(category => category.isMain).map(category => <SelectItem key={category.id} value={category.code}>{category.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
                 <Input
-                  placeholder="Tìm server theo serial hoặc tên..."
+                  placeholder="Tìm thiết bị cha theo serial hoặc tên..."
                   value={parentSearch}
                   onChange={e => setParentSearch(e.target.value)}
+                  disabled={!parentCategory}
                   className="bg-white h-8 text-sm"
                 />
                 <Select
                   value={formData.parentId}
+                  disabled={!parentCategory}
                   onValueChange={v => setFormData({
                     ...formData,
                     parentId: v === "none" ? "" : v,
@@ -629,12 +643,13 @@ export function CreateAssetModal({ onRefresh, copyFrom, onCopyClose }: CreateAss
                   })}
                 >
                   <SelectTrigger className="bg-white">
-                    <SelectValue placeholder="-- Không lắp vào server nào --" />
+                    <SelectValue placeholder="-- Không chọn thiết bị cha --" />
                   </SelectTrigger>
                   <SelectContent className="bg-white max-h-52">
-                    <SelectItem value="none">-- Không lắp vào server nào --</SelectItem>
+                    <SelectItem value="none">-- Không chọn thiết bị cha --</SelectItem>
                     {parentsList
                       .filter(p => {
+                        if ((p.product?.productCategory?.code || p.product?.category) !== parentCategory) return false;
                         if (!parentSearch.trim()) return true;
                         const q = parentSearch.toLowerCase();
                         return p.serialNumber.toLowerCase().includes(q) ||

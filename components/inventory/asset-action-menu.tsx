@@ -132,6 +132,8 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
   const [productSearch, setProductSearch] = useState("");
   const [parentsList, setParentsList] = useState<{ id: string; serialNumber: string; product: Product }[]>([]);
   const [parentSearch, setParentSearch] = useState("");
+  const [parentCategory, setParentCategory] = useState("");
+  const [parentCategories, setParentCategories] = useState<{ id: string; code: string; name: string; isMain: boolean }[]>([]);
   const [occupiedSlots, setOccupiedSlots] = useState<Set<string>>(new Set());
   const [aiChecking, setAiChecking] = useState(false);
   const [aiResult, setAiResult] = useState<AiAssemblyResult | null>(null);
@@ -232,12 +234,13 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
     setIsLoading(true);
 
     try {
-      const [assetRes, productsRes, warehousesRes, racksRes, parentsRes] = await Promise.all([
+      const [assetRes, productsRes, warehousesRes, racksRes, parentsRes, categoriesRes] = await Promise.all([
         fetch(`/api/assets/${asset.id}`),
         fetch("/api/products"),
         fetch("/api/warehouses"),
         fetch("/api/racks"),
-        fetch("/api/assets?tabFilter=main&pageSize=100&page=1")
+        fetch("/api/assets?tabFilter=main&status=AVAILABLE_STOCK"),
+        fetch("/api/product-categories")
       ]);
 
       if (!assetRes.ok) throw new Error("Lỗi tải dữ liệu thiết bị");
@@ -249,12 +252,14 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
       setProductsList(await parseList(productsRes));
       setWarehousesList(await parseList(warehousesRes));
       setRacksList(await parseList(racksRes));
+      setParentCategories(await parseList(categoriesRes));
       const parentsData = await parentsRes.json();
       const parentItems = Array.isArray(parentsData) ? parentsData : parentsData.data || [];
       setParentsList(parentItems.filter((p: any) => p.id !== asset.id));
 
       setProductSearch("");
       setParentSearch("");
+      setParentCategory(assetData.parent?.product?.productCategory?.code || assetData.parent?.product?.category || "");
       setFormData({
         serialNumber: assetData.serialNumber || "",
         status: assetData.status || "IN_STOCK",
@@ -930,14 +935,22 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                         <label className="text-sm font-medium text-slate-700 flex items-center gap-1.5">
                           <Layers className="w-3.5 h-3.5 text-blue-500" /> Thiết bị cha (lắp ráp vào)
                         </label>
+                        <Select value={parentCategory} onValueChange={value => { setParentCategory(value); setParentSearch(""); }}>
+                          <SelectTrigger aria-label="Danh mục thiết bị cha" className="bg-white"><SelectValue placeholder="Chọn danh mục thiết bị cha" /></SelectTrigger>
+                          <SelectContent className="bg-white max-h-52">
+                            {parentCategories.filter(category => category.isMain).map(category => <SelectItem key={category.id} value={category.code}>{category.name}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
                         <Input
-                          placeholder="Tìm server theo serial hoặc tên..."
+                          placeholder="Tìm thiết bị cha theo serial hoặc tên..."
                           value={parentSearch}
                           onChange={e => setParentSearch(e.target.value)}
+                          disabled={!parentCategory}
                           className="bg-white h-8 text-sm"
                         />
                         <Select
                           value={formData.parentId}
+                          disabled={!parentCategory && formData.parentId === "none"}
                           onValueChange={v => setFormData({
                             ...formData,
                             parentId: v,
@@ -947,12 +960,13 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                           })}
                         >
                           <SelectTrigger className="bg-white">
-                            <SelectValue placeholder="-- Không lắp vào server nào --" />
+                            <SelectValue placeholder="-- Không chọn thiết bị cha --">{formData.parentId !== "none" && selectedEditParent ? `${selectedEditParent.serialNumber} — ${selectedEditParent.product?.name || ""}` : undefined}</SelectValue>
                           </SelectTrigger>
                           <SelectContent className="bg-white max-h-52">
-                            <SelectItem value="none">-- Không lắp vào server nào --</SelectItem>
+                            <SelectItem value="none">-- Không chọn thiết bị cha --</SelectItem>
                             {parentsList
                               .filter(p => {
+                                if ((p.product?.productCategory?.code || p.product?.category) !== parentCategory) return false;
                                 if (!parentSearch.trim()) return true;
                                 const q = parentSearch.toLowerCase();
                                 return p.serialNumber.toLowerCase().includes(q) ||
@@ -968,7 +982,7 @@ export function AssetActionMenu({ asset, onRefresh, hideTrigger = false, openTok
                         </Select>
                         {formData.parentId !== "none" && (
                           <p className="text-xs text-blue-600">
-                            ✓ Sẽ lắp vào: {parentsList.find(p => p.id === formData.parentId)?.serialNumber} — {parentsList.find(p => p.id === formData.parentId)?.product?.name}
+                            ✓ Thiết bị cha đang chọn: {selectedEditParent?.serialNumber} — {selectedEditParent?.product?.name}. Chọn thiết bị khác hoặc chọn không có cha để thay đổi.
                           </p>
                         )}
                         {(aiChecking || aiResult) && (
